@@ -1,9 +1,9 @@
 // ============================================================
-// GO BARISHAL ADMIN CRM — SUPABASE & GOOGLE SHEETS HYBRID ENGINE
+// GO BARISHAL ADMIN CRM — HARDENED SUPABASE & GOOGLE SHEETS ENGINE
 // ============================================================
 const SUPABASE_URL = 'https://bgtauxcgptxddbtbaxmx.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_IZXzzBSjZzbFrqxnhhus9g_9myHECV8';
-const MKT_SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbyL29E74kpQxb3_vjUu4CuZtWyUMLLxoC0ZqvIWIuo-PMT6tBXOt4_v7jSzFCQBlqCjEg/exec';
+const MKT_SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbx7rexBeGKsoP-o_J9pf2oArgi-7n0JHX7JKm0XLv7wv85FHaKBdjZUA9y2vC3Nty-6/exec';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const sb = db;
 
@@ -21,6 +21,52 @@ let driverMarkersMap = {};
 let allMapDriversCache = [];
 let cachedAnnouncementsMap = {};
 let isMarketingHubOpen = false;
+
+// ============================================================
+// SECURITY HELPERS: XSS ESCAPING, URL SANITIZATION & AUTH TOKEN
+// ============================================================
+function escapeHTML(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (/^(https?:\/\/|data:image\/)/i.test(val)) {
+    return escapeHTML(val);
+  }
+  return '';
+}
+
+async function getAdminAccessToken() {
+  const { data: { session }, error } = await db.auth.getSession();
+  if (error || !session || !session.access_token) {
+    return null;
+  }
+  return session.access_token;
+}
+
+async function postToMarketingSheet(payload) {
+  const accessToken = await getAdminAccessToken();
+  if (!accessToken) {
+    throw new Error('Unauthorized: Admin session expired. Please sign in again.');
+  }
+  return fetch(MKT_SHEET_API_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({
+      ...payload,
+      access_token: accessToken
+    })
+  });
+}
 
 function showToast(msg) {
   const box = document.getElementById('toast-container');
@@ -51,10 +97,10 @@ function showTableLoader(tbodyId, colSpan, label = 'ডাটা লোড হ�
   if (!el) return;
   el.innerHTML = `
     <tr>
-      <td colspan="${colSpan}">
+      <td colspan="${Number(colSpan) || 1}">
         <div class="table-loader-box">
           <div class="sa-spinner"></div>
-          <span>${label}</span>
+          <span>${escapeHTML(label)}</span>
         </div>
       </td>
     </tr>
@@ -159,6 +205,9 @@ function bindWorkspaceForms() {
       const editId = document.getElementById('banner-edit-id')?.value.trim();
       const imageUrlRaw = document.getElementById('ann-image-url')?.value.trim() || '';
       if (!imageUrlRaw) return showToast('ব্যানার ছবির URL দিন');
+      if (!/^https?:\/\//i.test(imageUrlRaw)) {
+        return showToast('বৈধ http:// বা https:// ইমেজ URL দিন');
+      }
 
       const startsRaw = document.getElementById('banner-starts-at')?.value;
       const expiresRaw = document.getElementById('banner-expires-at')?.value;
@@ -247,7 +296,7 @@ function bindWorkspaceForms() {
     });
   }
 
-  // ৪. মার্কেটিং খরচ ও ক্যাম্পেইন ফর্ম (Google Sheets)
+  // ৪. মার্কেটিং খরচ ও ক্যাম্পেইন ফর্ম (Authenticated Google Sheets Request)
   const mktSpendForm = document.getElementById('marketing-spend-form');
   if (mktSpendForm) {
     mktSpendForm.addEventListener('submit', async (e) => {
@@ -259,25 +308,20 @@ function bindWorkspaceForms() {
       }
 
       try {
-        await fetch(MKT_SHEET_API_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify({
-            action: 'add_campaign',
-            campaign_name: document.getElementById('mkt-camp-name').value.trim(),
-            platform: document.getElementById('mkt-camp-platform').value,
-            spend_bdt: parseFloat(document.getElementById('mkt-camp-spend').value) || 0,
-            ad_reach: parseInt(document.getElementById('mkt-camp-reach').value, 10) || 0,
-            link_clicks: parseInt(document.getElementById('mkt-camp-clicks').value, 10) || 0,
-            notes: document.getElementById('mkt-camp-notes').value.trim()
-          })
+        await postToMarketingSheet({
+          action: 'add_campaign',
+          campaign_name: document.getElementById('mkt-camp-name').value.trim(),
+          platform: document.getElementById('mkt-camp-platform').value,
+          spend_bdt: parseFloat(document.getElementById('mkt-camp-spend').value) || 0,
+          ad_reach: parseInt(document.getElementById('mkt-camp-reach').value, 10) || 0,
+          link_clicks: parseInt(document.getElementById('mkt-camp-clicks').value, 10) || 0,
+          notes: document.getElementById('mkt-camp-notes').value.trim()
         });
         showToast('Google Sheet-এ মার্কেটিং ডেটা সেভ হয়েছে!');
         mktSpendForm.reset();
         setTimeout(loadMarketingHub, 800);
       } catch (err) {
-        showToast('সেভ ব্যর্থ হয়েছে');
+        showToast(err.message || 'সেভ ব্যর্থ হয়েছে');
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -621,19 +665,24 @@ function renderTopPerformers(drivers) {
   const el = document.getElementById('top-performers-list');
   el.innerHTML = sorted.map((d) => {
     const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
-    const name = prof.full_name || 'Rider';
+    const rawName = prof.full_name || 'Rider';
+    const safeName = escapeHTML(rawName);
+    const safeInitial = escapeHTML(rawName.charAt(0).toUpperCase());
+    const safeVehicle = escapeHTML((d.vehicle_type || '').toUpperCase());
+    const safePlate = escapeHTML(d.vehicle_number || 'N/A');
+
     return `
       <div class="performer-row">
         <div class="perf-left">
-          <div class="perf-avatar">${name.charAt(0).toUpperCase()}</div>
+          <div class="perf-avatar">${safeInitial}</div>
           <div>
-            <div class="perf-name">${name}</div>
-            <div class="perf-sub">${(d.vehicle_type || '').toUpperCase()} • ${d.vehicle_number || 'N/A'}</div>
+            <div class="perf-name">${safeName}</div>
+            <div class="perf-sub">${safeVehicle} • ${safePlate}</div>
           </div>
         </div>
         <div style="text-align:right">
-          <strong>${d.total_rides || 0} Rides</strong>
-          <div class="perf-sub">৳${d.total_earnings || 0}</div>
+          <strong>${Number(d.total_rides) || 0} Rides</strong>
+          <div class="perf-sub">৳${Number(d.total_earnings) || 0}</div>
         </div>
       </div>
     `;
@@ -704,7 +753,9 @@ async function refreshMapData(targetDriverId = null) {
   if (datalist) {
     datalist.innerHTML = allMapDriversCache.map((d) => {
       const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
-      return `<option value="${prof.phone || d.vehicle_number || ''}">${prof.full_name || 'Rider'} (${(d.vehicle_type || '').toUpperCase()} - ${d.vehicle_number || 'N/A'})</option>`;
+      const optVal = escapeHTML(prof.phone || d.vehicle_number || '');
+      const optLabel = `${escapeHTML(prof.full_name || 'Rider')} (${escapeHTML((d.vehicle_type || '').toUpperCase())} - ${escapeHTML(d.vehicle_number || 'N/A')})`;
+      return `<option value="${optVal}">${optLabel}</option>`;
     }).join('');
   }
 
@@ -722,7 +773,12 @@ async function refreshMapData(targetDriverId = null) {
 
     const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
     const pinColor = isOnline ? (palette[d.vehicle_type] || '#4A148C') : '#64748B';
-    const lastSeen = d.last_heartbeat_at ? new Date(d.last_heartbeat_at).toLocaleString('en-GB') : 'অজানা';
+    const lastSeen = d.last_heartbeat_at ? escapeHTML(new Date(d.last_heartbeat_at).toLocaleString('en-GB')) : 'অজানা';
+    const safeRiderName = escapeHTML(prof.full_name || 'Rider');
+    const safeVehicleType = escapeHTML((d.vehicle_type || '').toUpperCase());
+    const safeVehicleNum = escapeHTML(d.vehicle_number || 'N/A');
+    const safePhone = escapeHTML(prof.phone || '');
+    const safePhoneDisplay = escapeHTML(prof.phone || 'N/A');
 
     const marker = L.circleMarker([d.lat, d.lng], {
       radius: ongoingRide ? 11 : 9,
@@ -735,29 +791,31 @@ async function refreshMapData(targetDriverId = null) {
 
     if (ongoingRide) {
       marker.bindTooltip(
-        `${prof.full_name || 'Rider'} → ${ongoingRide.passenger_name || 'Passenger'} (${ongoingRide.status})`,
+        `${safeRiderName} → ${escapeHTML(ongoingRide.passenger_name || 'Passenger')} (${escapeHTML(ongoingRide.status)})`,
         { permanent: true, direction: 'top', offset: [0, -10], className: 'map-rider-tag' }
       );
     }
 
+    const ongoingHtml = ongoingRide ? `
+      <div style="margin-top:6px; padding:6px; background:#FEE2E2; border-left:3px solid #B91C1C; font-size:12px;">
+        <strong>চলমান রাইড (${escapeHTML(ongoingRide.status)}):</strong><br/>
+        যাত্রী: ${escapeHTML(ongoingRide.passenger_name || 'N/A')} (${escapeHTML(ongoingRide.passenger_phone || '')})<br/>
+        রুট: ${escapeHTML(ongoingRide.pickup_area || '')} → ${escapeHTML(ongoingRide.drop_area || '')}
+      </div>
+    ` : '';
+
     marker.bindPopup(`
       <div style="min-width:205px; line-height:1.5;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <strong>${prof.full_name || 'Rider'}</strong>
+          <strong>${safeRiderName}</strong>
           <span style="font-size:11px; padding:2px 7px; border-radius:99px; background:${isOnline ? '#DCFCE7' : '#F1F5F9'}; color:${isOnline ? '#14532D' : '#475569'}; font-weight:700;">
             ${isOnline ? 'ONLINE' : 'OFFLINE'}
           </span>
         </div>
-        <div>গাড়ি: <strong>${(d.vehicle_type || '').toUpperCase()}</strong> (${d.vehicle_number || 'N/A'})</div>
-        <div>ফোন: <a href="tel:${prof.phone || ''}" style="color:#4A148C; font-weight:700;">${prof.phone || 'N/A'}</a></div>
+        <div>গাড়ি: <strong>${safeVehicleType}</strong> (${safeVehicleNum})</div>
+        <div>ফোন: <a href="tel:${safePhone}" style="color:#4A148C; font-weight:700;">${safePhoneDisplay}</a></div>
         <div style="font-size:11.5px; color:#64748B; margin-top:3px;">সর্বশেষ সিগন্যাল: ${lastSeen}</div>
-        ${ongoingRide ? `
-          <div style="margin-top:6px; padding:6px; background:#FEE2E2; border-left:3px solid #B91C1C; font-size:12px;">
-            <strong>চলমান রাইড (${ongoingRide.status}):</strong><br/>
-            যাত্রী: ${ongoingRide.passenger_name || 'N/A'} (${ongoingRide.passenger_phone || ''})<br/>
-            রুট: ${ongoingRide.pickup_area || ''} → ${ongoingRide.drop_area || ''}
-          </div>
-        ` : ''}
+        ${ongoingHtml}
       </div>
     `).addTo(fleetLayer);
 
@@ -771,7 +829,7 @@ async function refreshMapData(targetDriverId = null) {
 
     if (r.pickup_lat && r.pickup_lng) {
       L.marker([r.pickup_lat, r.pickup_lng])
-        .bindPopup(`<strong>পিকআপ (${r.status})</strong><br/>স্থান: ${r.pickup_area || r.pickup_text}<br/>যাত্রী: ${r.passenger_name || 'N/A'} (${r.passenger_phone || ''})`)
+        .bindPopup(`<strong>পিকআপ (${escapeHTML(r.status)})</strong><br/>স্থান: ${escapeHTML(r.pickup_area || r.pickup_text)}<br/>যাত্রী: ${escapeHTML(r.passenger_name || 'N/A')} (${escapeHTML(r.passenger_phone || '')})`)
         .addTo(fleetLayer);
     }
 
@@ -782,7 +840,7 @@ async function refreshMapData(targetDriverId = null) {
         color: '#FFFFFF',
         weight: 2,
         fillOpacity: 0.9
-      }).bindPopup(`<strong>গন্তব্য (Drop):</strong> ${r.drop_area || r.drop_text || ''}`).addTo(fleetLayer);
+      }).bindPopup(`<strong>গন্তব্য (Drop):</strong> ${escapeHTML(r.drop_area || r.drop_text || '')}`).addTo(fleetLayer);
     }
 
     if (assignedDrv && targetLat && targetLng) {
@@ -800,18 +858,21 @@ async function refreshMapData(targetDriverId = null) {
   if (stripEl) {
     stripEl.innerHTML = activeRides.map((r) => {
       const drvEntry = r.driver_id ? driverMarkersMap[r.driver_id] : null;
-      const riderName = drvEntry ? (drvEntry.profile.full_name || 'Rider') : 'রাইডার খোঁজা হচ্ছে...';
-      const clickAttr = drvEntry ? `onclick="trackDriverOnMap('${r.driver_id}')"` : (r.pickup_lat ? `onclick="fleetMap.setView([${r.pickup_lat}, ${r.pickup_lng}], 16)"` : '');
+      const riderName = drvEntry ? escapeHTML(drvEntry.profile.full_name || 'Rider') : 'রাইডার খোঁজা হচ্ছে...';
+      const safeDriverId = escapeHTML(r.driver_id || '');
+      const clickAttr = drvEntry
+        ? `onclick="trackDriverOnMap('${safeDriverId}')"`
+        : (r.pickup_lat && r.pickup_lng ? `onclick="fleetMap.setView([${Number(r.pickup_lat)}, ${Number(r.pickup_lng)}], 16)"` : '');
 
       return `
         <div class="live-ride-pill-card" ${clickAttr}>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span class="status-badge sb-red">${r.status.toUpperCase()}</span>
-            <strong>৳${r.final_fare || r.offered_fare || 0}</strong>
+            <span class="status-badge sb-red">${escapeHTML((r.status || '').toUpperCase())}</span>
+            <strong>৳${Number(r.final_fare || r.offered_fare || 0)}</strong>
           </div>
           <div><strong>রাইডার:</strong> ${riderName}</div>
-          <div><strong>যাত্রী:</strong> ${r.passenger_name || 'N/A'} (${r.passenger_phone || ''})</div>
-          <div class="muted-text" style="margin-top:3px;">${r.pickup_area || ''} → ${r.drop_area || ''}</div>
+          <div><strong>যাত্রী:</strong> ${escapeHTML(r.passenger_name || 'N/A')} (${escapeHTML(r.passenger_phone || '')})</div>
+          <div class="muted-text" style="margin-top:3px;">${escapeHTML(r.pickup_area || '')} → ${escapeHTML(r.drop_area || '')}</div>
         </div>
       `;
     }).join('') || '<p class="muted-text" style="grid-column:1/-1;">এই মুহূর্তে কোনো রাইড চলমান নেই।</p>';
@@ -882,24 +943,35 @@ function renderDriversTable() {
     const exp = d.package_expires_at ? new Date(d.package_expires_at) : null;
     const validPass = exp && exp > now;
 
+    const safeDriverId = escapeHTML(d.id);
+    const safeUserId = escapeHTML(d.user_id || d.id);
+    const safeName = escapeHTML(prof.full_name || 'N/A');
+    const safePhone = escapeHTML(prof.phone || '');
+    const safeVehicleType = escapeHTML((d.vehicle_type || '').toUpperCase());
+    const safeVehicleModel = escapeHTML(d.vehicle_model || '');
+    const safeVehicleNumber = escapeHTML(d.vehicle_number || 'N/A');
+    const safeStatus = escapeHTML(d.status || 'pending');
+    const safePkgExp = escapeHTML(d.package_expires_at || '');
+    const nextStatus = d.status === 'approved' ? 'suspended' : 'approved';
+
     return `
       <tr>
-        <td><strong>${prof.full_name || 'N/A'}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span><br/><span class="muted-text">${prof.phone || ''}</span></td>
-        <td><span class="status-badge sb-blue">${(d.vehicle_type || '').toUpperCase()}</span><br/>${d.vehicle_model || ''} (${d.vehicle_number || 'N/A'})</td>
-        <td>Rating: ${Number(d.rating_avg || 0).toFixed(1)} (${d.rating_count || 0})<br/><span class="muted-text">${d.total_rides || 0} রাইড • ৳${d.total_earnings || 0}</span></td>
-        <td><strong>${d.free_rides_left ?? 0}</strong></td>
-        <td><span class="status-badge ${validPass ? 'sb-green' : 'sb-red'}">${validPass ? exp.toLocaleDateString() : 'Expired'}</span></td>
-        <td><span class="status-badge ${d.status === 'approved' ? 'sb-green' : 'sb-amber'}">${d.status}</span></td>
+        <td><strong>${safeName}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span><br/><span class="muted-text">${safePhone}</span></td>
+        <td><span class="status-badge sb-blue">${safeVehicleType}</span><br/>${safeVehicleModel} (${safeVehicleNumber})</td>
+        <td>Rating: ${Number(d.rating_avg || 0).toFixed(1)} (${Number(d.rating_count) || 0})<br/><span class="muted-text">${Number(d.total_rides) || 0} রাইড • ৳${Number(d.total_earnings) || 0}</span></td>
+        <td><strong>${Number(d.free_rides_left ?? 0)}</strong></td>
+        <td><span class="status-badge ${validPass ? 'sb-green' : 'sb-red'}">${validPass ? escapeHTML(exp.toLocaleDateString()) : 'Expired'}</span></td>
+        <td><span class="status-badge ${d.status === 'approved' ? 'sb-green' : 'sb-amber'}">${safeStatus}</span></td>
         <td>
           <div class="btn-row">
-            <button class="btn btn-sm btn-white" onclick="trackDriverOnMap('${d.id}')">Map</button>
+            <button class="btn btn-sm btn-white" onclick="trackDriverOnMap('${safeDriverId}')">Map</button>
             <button class="btn btn-sm ${d.status === 'approved' ? 'btn-danger' : 'btn-success'}"
-              onclick="setDriverStatus('${d.id}', '${d.status === 'approved' ? 'suspended' : 'approved'}')">
+              onclick="setDriverStatus('${safeDriverId}', '${nextStatus}')">
               ${d.status === 'approved' ? 'Suspend' : 'Approve'}
             </button>
-            <button class="btn btn-sm btn-royal" onclick="grantWeeklyPass('${d.id}', '${d.package_expires_at || ''}')">+7 Days</button>
-            <button class="btn btn-sm btn-white" onclick="updateFreeRides('${d.id}', ${d.free_rides_left ?? 0})">Free Rides</button>
-            <button class="btn btn-sm btn-white" onclick="openResetModalForUser('${d.user_id || d.id}', '${(prof.full_name || '').replace(/'/g, '')}', 'driver', '${prof.phone || ''}')">Reset Pass</button>
+            <button class="btn btn-sm btn-royal" onclick="grantWeeklyPass('${safeDriverId}', '${safePkgExp}')">+7 Days</button>
+            <button class="btn btn-sm btn-white" onclick="updateFreeRides('${safeDriverId}', ${Number(d.free_rides_left ?? 0)})">Free Rides</button>
+            <button class="btn btn-sm btn-white" onclick="openResetModalForUser('${safeUserId}', '${safeName}', 'driver', '${safePhone}')">Reset Pass</button>
           </div>
         </td>
       </tr>
@@ -952,22 +1024,29 @@ async function loadPayments() {
     const prof = allProfilesMap[uid] || {};
     const cls = p.status === 'approved' ? 'sb-green' : p.status === 'rejected' ? 'sb-red' : 'sb-amber';
 
+    const safePayId = escapeHTML(p.id);
+    const safeName = escapeHTML(prof.full_name || 'Rider');
+    const safePhone = escapeHTML(prof.phone || '');
+    const safeTrx = escapeHTML(p.bkash_trx_id || 'N/A');
+    const safeStatus = escapeHTML(p.status || 'pending');
+    const safeTime = p.submitted_at ? escapeHTML(new Date(p.submitted_at).toLocaleString()) : 'N/A';
+
     return `
       <tr>
-        <td>${p.submitted_at ? new Date(p.submitted_at).toLocaleString() : 'N/A'}</td>
-        <td><strong>${prof.full_name || 'Rider'}</strong><br/><span class="muted-text">${prof.phone || ''}</span></td>
-        <td><strong>৳${p.amount || 150}</strong></td>
+        <td>${safeTime}</td>
+        <td><strong>${safeName}</strong><br/><span class="muted-text">${safePhone}</span></td>
+        <td><strong>৳${Number(p.amount) || 150}</strong></td>
         <td>
-          <span class="trx-chip">${p.bkash_trx_id || 'N/A'}
-            <button class="btn btn-sm btn-white" onclick="copyTrx('${p.bkash_trx_id}')">Copy</button>
+          <span class="trx-chip">${safeTrx}
+            <button class="btn btn-sm btn-white" onclick="copyTrx('${safeTrx}')">Copy</button>
           </span>
         </td>
-        <td><span class="status-badge ${cls}">${p.status}</span></td>
+        <td><span class="status-badge ${cls}">${safeStatus}</span></td>
         <td>
           ${p.status === 'pending' ? `
             <div class="btn-row">
-              <button class="btn btn-sm btn-success" onclick="approvePaymentRpc('${p.id}', 'approved')">Approve (+7d)</button>
-              <button class="btn btn-sm btn-danger" onclick="approvePaymentRpc('${p.id}', 'rejected')">Reject</button>
+              <button class="btn btn-sm btn-success" onclick="approvePaymentRpc('${safePayId}', 'approved')">Approve (+7d)</button>
+              <button class="btn btn-sm btn-danger" onclick="approvePaymentRpc('${safePayId}', 'rejected')">Reject</button>
             </div>
           ` : '—'}
         </td>
@@ -1015,23 +1094,35 @@ async function loadRides() {
     const drvProf = allProfilesMap[drvUid] || {};
     const ongoing = ['searching', 'accepted', 'arrived', 'ongoing'].includes(r.status);
 
+    const safeRideId = escapeHTML(r.id);
+    const safeDriverId = escapeHTML(r.driver_id || '');
+    const safePickup = escapeHTML(r.pickup_area || r.pickup_text || '');
+    const safeDrop = escapeHTML(r.drop_area || r.drop_text || '');
+    const safeCreated = escapeHTML(new Date(r.created_at).toLocaleString());
+    const safeOtp = escapeHTML(r.otp || '—');
+    const safePassName = escapeHTML(r.passenger_name || 'N/A');
+    const safePassPhone = escapeHTML(r.passenger_phone || '');
+    const safeDrvName = escapeHTML(drvProf.full_name || 'Unassigned');
+    const safeDrvPhone = escapeHTML(drvProf.phone || '');
+    const safeStatus = escapeHTML(r.status || '');
+
     return `
       <tr>
-        <td><strong>${r.pickup_area || r.pickup_text || ''}</strong> → <strong>${r.drop_area || r.drop_text || ''}</strong><br/><span class="muted-text">${new Date(r.created_at).toLocaleString()}</span></td>
-        <td>${r.distance_km || 0} km<br/><strong>৳${r.final_fare || r.offered_fare || 0}</strong></td>
-        <td><code>${r.otp || '—'}</code></td>
-        <td>${r.passenger_name || 'N/A'}<br/><span class="muted-text">${r.passenger_phone || ''}</span></td>
+        <td><strong>${safePickup}</strong> → <strong>${safeDrop}</strong><br/><span class="muted-text">${safeCreated}</span></td>
+        <td>${Number(r.distance_km) || 0} km<br/><strong>৳${Number(r.final_fare || r.offered_fare || 0)}</strong></td>
+        <td><code>${safeOtp}</code></td>
+        <td>${safePassName}<br/><span class="muted-text">${safePassPhone}</span></td>
         <td>
-          ${drvProf.full_name || 'Unassigned'}<br/>
-          <span class="muted-text">${drvProf.phone || ''}</span>
-          ${r.driver_id ? `<br/><button class="btn btn-sm btn-white" style="margin-top:4px;" onclick="trackDriverOnMap('${r.driver_id}')">Track Rider</button>` : ''}
+          ${safeDrvName}<br/>
+          <span class="muted-text">${safeDrvPhone}</span>
+          ${r.driver_id ? `<br/><button class="btn btn-sm btn-white" style="margin-top:4px;" onclick="trackDriverOnMap('${safeDriverId}')">Track Rider</button>` : ''}
         </td>
-        <td><span class="status-badge sb-blue">${r.status}</span> ${r.rating ? `<br/><small>Rating: ${r.rating}</small>` : ''}</td>
+        <td><span class="status-badge sb-blue">${safeStatus}</span> ${r.rating ? `<br/><small>Rating: ${Number(r.rating)}</small>` : ''}</td>
         <td>
           ${ongoing ? `
             <div class="btn-row">
-              <button class="btn btn-sm btn-success" onclick="forceRideStatus('${r.id}', '${r.driver_id || ''}', 'completed')">Complete</button>
-              <button class="btn btn-sm btn-danger" onclick="forceRideStatus('${r.id}', '${r.driver_id || ''}', 'cancelled')">Cancel</button>
+              <button class="btn btn-sm btn-success" onclick="forceRideStatus('${safeRideId}', '${safeDriverId}', 'completed')">Complete</button>
+              <button class="btn btn-sm btn-danger" onclick="forceRideStatus('${safeRideId}', '${safeDriverId}', 'cancelled')">Cancel</button>
             </div>
           ` : '—'}
         </td>
@@ -1071,28 +1162,36 @@ async function loadPassengersAndReports() {
   const counts = {};
   (ridesRes.data || []).forEach((r) => { counts[r.passenger_id] = (counts[r.passenger_id] || 0) + 1; });
 
-  document.getElementById('passengers-tbody').innerHTML = (profRes.data || []).map((p) => `
-    <tr>
-      <td><strong>${p.full_name || 'N/A'}</strong></td>
-      <td>${p.phone || 'N/A'}</td>
-      <td>${counts[p.id] || 0} টি রাইড</td>
-      <td>
-        <span class="status-badge sb-green">${p.status || 'active'}</span>
-        <button class="btn btn-sm btn-white" style="margin-left:8px"
-          onclick="openResetModalForUser('${p.id}', '${(p.full_name || '').replace(/'/g, '')}', 'passenger', '${p.phone || ''}')">
-          Reset Pass
-        </button>
-      </td>
-    </tr>
-  `).join('') || '<tr><td colspan="4">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
+  document.getElementById('passengers-tbody').innerHTML = (profRes.data || []).map((p) => {
+    const safeId = escapeHTML(p.id);
+    const safeName = escapeHTML(p.full_name || 'N/A');
+    const safePhone = escapeHTML(p.phone || 'N/A');
+    const rawPhoneAttr = escapeHTML(p.phone || '');
+    const safeStatus = escapeHTML(p.status || 'active');
+
+    return `
+      <tr>
+        <td><strong>${safeName}</strong></td>
+        <td>${safePhone}</td>
+        <td>${Number(counts[p.id]) || 0} টি রাইড</td>
+        <td>
+          <span class="status-badge sb-green">${safeStatus}</span>
+          <button class="btn btn-sm btn-white" style="margin-left:8px"
+            onclick="openResetModalForUser('${safeId}', '${safeName}', 'passenger', '${rawPhoneAttr}')">
+            Reset Pass
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="4">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
 
   document.getElementById('reports-tbody').innerHTML = (repRes.data || []).map((rep) => `
     <tr>
-      <td>${rep.created_at ? new Date(rep.created_at).toLocaleString() : 'N/A'}</td>
-      <td><span class="status-badge sb-red">${rep.report_type || 'Report'}</span></td>
-      <td><strong>${rep.reason || ''}</strong><br/><span class="muted-text">${rep.details || ''}</span></td>
-      <td><code>${rep.ride_id || '—'}</code></td>
-      <td><code>${rep.driver_id || '—'}</code></td>
+      <td>${rep.created_at ? escapeHTML(new Date(rep.created_at).toLocaleString()) : 'N/A'}</td>
+      <td><span class="status-badge sb-red">${escapeHTML(rep.report_type || 'Report')}</span></td>
+      <td><strong>${escapeHTML(rep.reason || '')}</strong><br/><span class="muted-text">${escapeHTML(rep.details || '')}</span></td>
+      <td><code>${escapeHTML(rep.ride_id || '—')}</code></td>
+      <td><code>${escapeHTML(rep.driver_id || '—')}</code></td>
     </tr>
   `).join('') || '<tr><td colspan="5">কোনো অভিযোগ রিপোর্ট নেই।</td></tr>';
 }
@@ -1122,7 +1221,7 @@ async function loadSettings() {
 }
 
 // ============================================================
-// 10. ID LOOKUP & PASSWORD RESET MODAL (RPC)
+// 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + AUTO TEMP PASS + WHATSAPP)
 // ============================================================
 let lastResetShareMessage = '';
 
@@ -1291,6 +1390,7 @@ async function submitNewPassword() {
     }
   }
 }
+
 // ============================================================
 // 11. PROMO CODES, SCHEDULED BANNERS & APP NOTICES
 // ============================================================
@@ -1310,12 +1410,12 @@ function getScheduleStatusHtml(item) {
     return '<span class="status-badge sb-amber">Paused</span>';
   }
   if (startMs > now) {
-    return `<span class="status-badge sb-blue">Scheduled</span><div class="muted-text" style="font-size:11px;margin-top:2px;">শুরু: ${new Date(startMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</div>`;
+    return `<span class="status-badge sb-blue">Scheduled</span><div class="muted-text" style="font-size:11px;margin-top:2px;">শুরু: ${escapeHTML(new Date(startMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }))}</div>`;
   }
   if (endMs && endMs < now) {
-    return `<span class="status-badge sb-red">Expired</span><div class="muted-text" style="font-size:11px;margin-top:2px;">শেষ: ${new Date(endMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</div>`;
+    return `<span class="status-badge sb-red">Expired</span><div class="muted-text" style="font-size:11px;margin-top:2px;">শেষ: ${escapeHTML(new Date(endMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }))}</div>`;
   }
-  const endText = endMs ? `শেষ: ${new Date(endMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : 'চলমান (No Expiry)';
+  const endText = endMs ? `শেষ: ${escapeHTML(new Date(endMs).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : 'চলমান (No Expiry)';
   return `<span class="status-badge sb-green">Live Now</span><div class="muted-text" style="font-size:11px;margin-top:2px;">${endText}</div>`;
 }
 
@@ -1434,54 +1534,69 @@ async function loadAnnouncements() {
 
   const bannerTbody = document.getElementById('banner-ads-tbody');
   if (bannerTbody) {
-    bannerTbody.innerHTML = bannerItems.map((b) => `
+    bannerTbody.innerHTML = bannerItems.map((b) => {
+      const safeId = escapeHTML(b.id);
+      const safeTarget = escapeHTML(targetLabels[b.target_app] || b.target_app || '');
+      const safeTitle = escapeHTML(b.title || 'Promo Banner');
+      const safeImgUrl = sanitizeUrl(b.image_url);
+
+      return `
+        <tr>
+          <td>
+            <span class="status-badge sb-blue">${safeTarget}</span>
+            <div style="margin-top:5px;">${getScheduleStatusHtml(b)}</div>
+          </td>
+          <td>
+            <strong>${safeTitle}</strong>
+            ${safeImgUrl ? `<img src="${safeImgUrl}" alt="${safeTitle}" class="ann-thumb-mini" style="width:140px;" />` : ''}
+          </td>
+          <td>
+            <label class="switch-toggle" title="Active / Pause">
+              <input type="checkbox" ${b.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${safeId}', this.checked)" />
+              <span class="switch-slider"></span>
+            </label>
+          </td>
+          <td>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-white" onclick="editBannerAd('${safeId}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${safeId}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="4">কোনো ইমেজ ব্যানার বিজ্ঞাপন নেই।</td></tr>';
+  }
+
+  document.getElementById('announcements-tbody').innerHTML = noticeItems.map((a) => {
+    const safeId = escapeHTML(a.id);
+    const safeTarget = escapeHTML(targetLabels[a.target_app] || a.target_app || '');
+    const safeBadge = escapeHTML(a.badge_text || 'Notice');
+    const safeTitle = escapeHTML(a.title || '');
+    const safeMsg = escapeHTML(a.message || '');
+
+    return `
       <tr>
         <td>
-          <span class="status-badge sb-blue">${targetLabels[b.target_app] || b.target_app}</span>
-          <div style="margin-top:5px;">${getScheduleStatusHtml(b)}</div>
+          <span class="status-badge sb-blue">${safeTarget}</span>
+          <span class="status-badge sb-amber" style="margin-left:4px;">${safeBadge}</span>
+          <div style="margin-top:5px;">${getScheduleStatusHtml(a)}</div>
         </td>
         <td>
-          <strong>${b.title || 'Promo Banner'}</strong>
-          ${b.image_url ? `<img src="${b.image_url}" alt="${b.title}" class="ann-thumb-mini" style="width:140px;" />` : ''}
+          <strong>${safeTitle}</strong><br/>
+          <span class="muted-text">${safeMsg}</span>
         </td>
         <td>
           <label class="switch-toggle" title="Active / Pause">
-            <input type="checkbox" ${b.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${b.id}', this.checked)" />
+            <input type="checkbox" ${a.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${safeId}', this.checked)" />
             <span class="switch-slider"></span>
           </label>
         </td>
         <td>
-          <div class="btn-row">
-            <button class="btn btn-sm btn-white" onclick="editBannerAd('${b.id}')">Edit</button>
-            <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${b.id}')">Delete</button>
-          </div>
+          <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${safeId}')">Delete</button>
         </td>
       </tr>
-    `).join('') || '<tr><td colspan="4">কোনো ইমেজ ব্যানার বিজ্ঞাপন নেই।</td></tr>';
-  }
-
-  document.getElementById('announcements-tbody').innerHTML = noticeItems.map((a) => `
-    <tr>
-      <td>
-        <span class="status-badge sb-blue">${targetLabels[a.target_app] || a.target_app}</span>
-        <span class="status-badge sb-amber" style="margin-left:4px;">${a.badge_text || 'Notice'}</span>
-        <div style="margin-top:5px;">${getScheduleStatusHtml(a)}</div>
-      </td>
-      <td>
-        <strong>${a.title}</strong><br/>
-        <span class="muted-text">${a.message}</span>
-      </td>
-      <td>
-        <label class="switch-toggle" title="Active / Pause">
-          <input type="checkbox" ${a.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${a.id}', this.checked)" />
-          <span class="switch-slider"></span>
-        </label>
-      </td>
-      <td>
-        <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${a.id}')">Delete</button>
-      </td>
-    </tr>
-  `).join('') || '<tr><td colspan="4">কোনো টেক্সট নোটিফিকেশন নেই।</td></tr>';
+    `;
+  }).join('') || '<tr><td colspan="4">কোনো টেক্সট নোটিফিকেশন নেই।</td></tr>';
 }
 
 async function toggleAnnouncement(id, isActive) {
@@ -1510,33 +1625,36 @@ async function loadPromoCodes() {
 
   document.getElementById('promos-tbody').innerHTML = (data || []).map((p) => {
     const discLabel = p.discount_type === 'percent'
-      ? `${p.discount_value}% (Max ৳${p.max_discount || 0})`
-      : `Flat ৳${p.discount_value}`;
+      ? `${Number(p.discount_value) || 0}% (Max ৳${Number(p.max_discount) || 0})`
+      : `Flat ৳${Number(p.discount_value) || 0}`;
 
-    const maxUses = p.max_uses_per_user ?? 1;
+    const maxUses = Number(p.max_uses_per_user ?? 1);
     const isExpired = p.expires_at && new Date(p.expires_at) < new Date();
     const expiryText = p.expires_at
-      ? `${isExpired ? 'Expired:' : 'Exp:'} ${new Date(p.expires_at).toLocaleDateString('en-GB')}`
+      ? `${isExpired ? 'Expired:' : 'Exp:'} ${escapeHTML(new Date(p.expires_at).toLocaleDateString('en-GB'))}`
       : 'No Expiry';
+
+    const safeId = escapeHTML(p.id);
+    const safeCode = escapeHTML(p.code || '');
 
     return `
       <tr>
         <td>
-          <span class="trx-chip">${p.code}</span><br/>
+          <span class="trx-chip">${safeCode}</span><br/>
           <span class="status-badge sb-blue" style="margin-top:4px;">Limit: ${maxUses}/user</span>
         </td>
         <td>
           <strong>${discLabel}</strong><br/>
-          <span class="muted-text">Min Fare: ৳${p.min_fare || 0} • ${expiryText}</span>
+          <span class="muted-text">Min Fare: ৳${Number(p.min_fare) || 0} • ${expiryText}</span>
         </td>
         <td>
           <label class="switch-toggle" title="Active / Inactive">
-            <input type="checkbox" ${p.is_active ? 'checked' : ''} onchange="togglePromoCode('${p.id}', this.checked)" />
+            <input type="checkbox" ${p.is_active ? 'checked' : ''} onchange="togglePromoCode('${safeId}', this.checked)" />
             <span class="switch-slider"></span>
           </label>
         </td>
         <td>
-          <button class="btn btn-sm btn-danger" onclick="deletePromoCode('${p.id}')">Delete</button>
+          <button class="btn btn-sm btn-danger" onclick="deletePromoCode('${safeId}')">Delete</button>
         </td>
       </tr>
     `;
@@ -1558,7 +1676,7 @@ async function deletePromoCode(id) {
 }
 
 // ============================================================
-// 12. HYBRID MARKETING HUB (SUPABASE APP DATA + GOOGLE SHEETS)
+// 12. AUTHENTICATED HYBRID MARKETING HUB (SUPABASE + GOOGLE SHEETS)
 // ============================================================
 function toggleMarketingWorkspace() {
   isMarketingHubOpen = !isMarketingHubOpen;
@@ -1597,19 +1715,26 @@ async function loadMarketingHub() {
   const sevenDaysAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
   const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [profRes, ridesRes, payRes] = await Promise.all([
+  const [profRes, ridesRes, payRes, accessToken] = await Promise.all([
     db.from('profiles').select('id, created_at'),
     db.from('rides').select('status, final_fare, offered_fare, created_at'),
-    db.from('payments').select('amount, status')
+    db.from('payments').select('amount, status'),
+    getAdminAccessToken()
   ]);
 
   let sheetData = { campaigns: [], tasks: [] };
   if (MKT_SHEET_API_URL && !MKT_SHEET_API_URL.includes('আপনার_লিংক')) {
-    try {
-      const res = await fetch(MKT_SHEET_API_URL);
-      sheetData = await res.json();
-    } catch (e) {
-      showToast('Google Sheet থেকে ডেটা লোড হতে সমস্যা হয়েছে');
+    if (!accessToken) {
+      showToast('সেশন মেয়াদোত্তীর্ণ হয়েছে, আবার লগইন করুন');
+    } else {
+      try {
+        const sep = MKT_SHEET_API_URL.includes('?') ? '&' : '?';
+        const authedUrl = `${MKT_SHEET_API_URL}${sep}access_token=${encodeURIComponent(accessToken)}`;
+        const res = await fetch(authedUrl);
+        sheetData = await res.json();
+      } catch (e) {
+        showToast('Google Sheet থেকে ডেটা লোড হতে সমস্যা হয়েছে');
+      }
     }
   }
 
@@ -1626,16 +1751,13 @@ async function loadMarketingHub() {
   const weeklyRides = completedRides.filter((r) => r.created_at && r.created_at >= sevenDaysAgo).length;
   const monthlyRides = completedRides.filter((r) => r.created_at && r.created_at >= thirtyDaysAgo).length;
 
-  // ১. আমার নিজস্ব আয় (শুধু Approved Weekly Pass = ৳150) ও নেট লাভ
   const myPassIncome = payments
     .filter((p) => p.status === 'approved')
     .reduce((s, p) => s + Number(p.amount || 0), 0);
 
-  // ২. রাইডারদের আয় (সব সম্পন্ন রাইডের ভাড়া = ৳726)
   const riderTotalGmv = completedRides
     .reduce((s, r) => s + Number(r.final_fare || r.offered_fare || 0), 0);
 
-  // ৩. মার্কেটিং খরচ ও নেট লাভ
   const totalSpend = campaigns.reduce((s, c) => s + Number(c.spend_bdt || 0), 0);
   const totalClicks = campaigns.reduce((s, c) => s + Number(c.link_clicks || 0), 0);
   const netProfit = myPassIncome - totalSpend;
@@ -1649,7 +1771,6 @@ async function loadMarketingHub() {
   document.getElementById('mkt-total-spend').textContent = `৳${totalSpend.toLocaleString()}`;
   document.getElementById('mkt-budget-rem').textContent = `বাজেট বাকি: ৳${budgetLeft.toLocaleString()}`;
 
-  // নতুন কার্ডের ID-তে আলাদাভাবে ডাটা বসানো
   const passEl = document.getElementById('mkt-pass-profit');
   const roiEl = document.getElementById('mkt-net-roi');
   const gmvEl = document.getElementById('mkt-rider-gmv');
@@ -1679,53 +1800,67 @@ async function loadMarketingHub() {
 
   const taskListEl = document.getElementById('marketing-tasks-list');
   if (taskListEl) {
-    taskListEl.innerHTML = tasks.map((t) => `
-      <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; border:1px solid #E2E8F0; border-radius:10px; background:${t.is_done ? '#F0FDF4' : '#FFFFFF'}; cursor:pointer;">
-        <input type="checkbox" ${t.is_done ? 'checked' : ''} onchange="toggleMarketingTask('${t.id}', this.checked)" style="margin-top:3px; accent-color:#4A148C;" />
-        <div style="flex:1;">
-          <div style="font-size:11px; font-weight:700; color:#4A148C;">${t.phase_label} • টার্গেট: ${t.target_metric || 'N/A'}</div>
-          <div style="font-size:13px; font-weight:600; color:${t.is_done ? '#15803D' : '#0F172A'}; text-decoration:${t.is_done ? 'line-through' : 'none'};">${t.task_title}</div>
-        </div>
-      </label>
-    `).join('');
+    taskListEl.innerHTML = tasks.map((t) => {
+      const safeTaskId = escapeHTML(t.id);
+      const safePhase = escapeHTML(t.phase_label || '');
+      const safeMetric = escapeHTML(t.target_metric || 'N/A');
+      const safeTitle = escapeHTML(t.task_title || '');
+
+      return `
+        <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; border:1px solid #E2E8F0; border-radius:10px; background:${t.is_done ? '#F0FDF4' : '#FFFFFF'}; cursor:pointer;">
+          <input type="checkbox" ${t.is_done ? 'checked' : ''} onchange="toggleMarketingTask('${safeTaskId}', this.checked)" style="margin-top:3px; accent-color:#4A148C;" />
+          <div style="flex:1;">
+            <div style="font-size:11px; font-weight:700; color:#4A148C;">${safePhase} • টার্গেট: ${safeMetric}</div>
+            <div style="font-size:13px; font-weight:600; color:${t.is_done ? '#15803D' : '#0F172A'}; text-decoration:${t.is_done ? 'line-through' : 'none'};">${safeTitle}</div>
+          </div>
+        </label>
+      `;
+    }).join('');
   }
 
   const tbody = document.getElementById('marketing-campaigns-tbody');
   if (tbody) {
-    tbody.innerHTML = campaigns.map((c) => `
-      <tr>
-        <td>${c.campaign_date}</td>
-        <td><strong>${c.campaign_name}</strong></td>
-        <td><span class="status-badge sb-blue">${c.platform}</span></td>
-        <td><strong>৳${c.spend_bdt}</strong></td>
-        <td>Reach: ${c.ad_reach || 0} • Clicks: ${c.link_clicks || 0}</td>
-        <td class="muted-text">${c.notes || '—'}</td>
-        <td><button class="btn btn-sm btn-danger" onclick="deleteMarketingCampaign('${c.id}')">Delete</button></td>
-      </tr>
-    `).join('') || '<tr><td colspan="7">Google Sheet-এ এখনো কোনো মার্কেটিং খরচ যোগ করা হয়নি।</td></tr>';
+    tbody.innerHTML = campaigns.map((c) => {
+      const safeCampId = escapeHTML(c.id);
+      const safeDate = escapeHTML(c.campaign_date || '');
+      const safeCampName = escapeHTML(c.campaign_name || '');
+      const safePlatform = escapeHTML(c.platform || '');
+      const safeNotes = escapeHTML(c.notes || '—');
+
+      return `
+        <tr>
+          <td>${safeDate}</td>
+          <td><strong>${safeCampName}</strong></td>
+          <td><span class="status-badge sb-blue">${safePlatform}</span></td>
+          <td><strong>৳${Number(c.spend_bdt) || 0}</strong></td>
+          <td>Reach: ${Number(c.ad_reach) || 0} • Clicks: ${Number(c.link_clicks) || 0}</td>
+          <td class="muted-text">${safeNotes}</td>
+          <td><button class="btn btn-sm btn-danger" onclick="deleteMarketingCampaign('${safeCampId}')">Delete</button></td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="7">Google Sheet-এ এখনো কোনো মার্কেটিং খরচ যোগ করা হয়নি।</td></tr>';
   }
 }
+
 async function toggleMarketingTask(id, isDone) {
-  await fetch(MKT_SHEET_API_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ action: 'toggle_task', id, is_done: isDone })
-  });
-  showToast('Google Sheet-এ টাস্ক আপডেট হয়েছে');
-  setTimeout(loadMarketingHub, 600);
+  try {
+    await postToMarketingSheet({ action: 'toggle_task', id, is_done: isDone });
+    showToast('Google Sheet-এ টাস্ক আপডেট হয়েছে');
+    setTimeout(loadMarketingHub, 600);
+  } catch (err) {
+    showToast(err.message || 'টাস্ক আপডেট ব্যর্থ হয়েছে');
+  }
 }
 
 async function deleteMarketingCampaign(id) {
   if (!confirm('Google Sheet থেকে এই রেকর্ডটি মুছে ফেলতে চান?')) return;
-  await fetch(MKT_SHEET_API_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ action: 'delete_campaign', id })
-  });
-  showToast('রেকর্ড মুছে ফেলা হয়েছে');
-  setTimeout(loadMarketingHub, 700);
+  try {
+    await postToMarketingSheet({ action: 'delete_campaign', id });
+    showToast('রেকর্ড মুছে ফেলা হয়েছে');
+    setTimeout(loadMarketingHub, 700);
+  } catch (err) {
+    showToast(err.message || 'ডিলিট ব্যর্থ হয়েছে');
+  }
 }
 
 function copyMktAsset(key) {
