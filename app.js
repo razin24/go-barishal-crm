@@ -1204,7 +1204,7 @@ function togglePassReport(type) {
 }
 
 async function loadPassengersAndReports() {
-  showTableLoader('passengers-tbody', 4, 'যাত্রী তালিকা লোড হচ্ছে...');
+  showTableLoader('passengers-tbody', 5, 'যাত্রী তালিকা লোড হচ্ছে...');
   const [profRes, drvRes, ridesRes, repRes] = await Promise.all([
     db.from('profiles').select('*').eq('role', 'passenger'),
     db.from('drivers').select('id, user_id'),
@@ -1238,13 +1238,20 @@ async function loadPassengersAndReports() {
         <td>${safePhone}</td>
         <td>${Number(counts[p.id]) || 0} টি রাইড</td>
         <td>
-          <div class="btn-row" style="align-items:center;">
-            <span class="status-badge ${isSuspended ? 'sb-red' : 'sb-green'}">${escapeHTML(currentStatus)}</span>
+          <span class="status-badge ${isSuspended ? 'sb-red' : 'sb-green'}"
+            style="display:inline-flex;align-items:center;justify-content:center;min-width:86px;height:28px;">
+            ${escapeHTML(currentStatus)}
+          </span>
+        </td>
+        <td style="text-align:right;">
+          <div class="btn-row" style="justify-content:flex-end;gap:8px;flex-wrap:nowrap;">
             <button class="btn btn-sm ${isSuspended ? 'btn-success' : 'btn-danger'}"
+              style="min-width:96px;height:32px;display:inline-flex;align-items:center;justify-content:center;"
               onclick="setPassengerStatus('${safeId}', '${nextStatus}')">
               ${isSuspended ? 'Activate' : 'Suspend'}
             </button>
             <button class="btn btn-sm btn-white"
+              style="min-width:96px;height:32px;display:inline-flex;align-items:center;justify-content:center;"
               onclick="openResetModalForUser('${safeId}', '${safeName}', 'passenger', '${rawPhoneAttr}')">
               Reset Pass
             </button>
@@ -1252,7 +1259,7 @@ async function loadPassengersAndReports() {
         </td>
       </tr>
     `;
-  }).join('') || '<tr><td colspan="4">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
+  }).join('') || '<tr><td colspan="5">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
 
   document.getElementById('reports-tbody').innerHTML = (repRes.data || []).map((rep) => `
     <tr>
