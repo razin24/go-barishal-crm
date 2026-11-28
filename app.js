@@ -62,15 +62,22 @@ async function postToMarketingSheet(payload) {
   if (!accessToken) {
     throw new Error('Unauthorized: Admin session expired. Please sign in again.');
   }
-  return fetch(MKT_SHEET_API_URL, {
+
+  const res = await fetch(MKT_SHEET_API_URL, {
     method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain' },
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       ...payload,
       access_token: accessToken
     })
   });
+
+  const data = await res.json();
+  if (data && data.error) {
+    throw new Error(data.error);
+  }
+  return data;
 }
 
 function showToast(msg) {
