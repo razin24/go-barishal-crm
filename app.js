@@ -1105,6 +1105,21 @@ async function approvePaymentRpc(paymentId, decision) {
 }
 
 async function togglePaymentSubscription(paymentId, driverId, turnOn) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session?.user?.id) {
+    return showToast('অননুমোদিত অনুরোধ: আবার লগইন করুন');
+  }
+
+  const { data: adminProfile, error: profErr } = await db
+    .from('profiles')
+    .select('role')
+    .eq('id', session.user.id)
+    .single();
+
+  if (profErr || adminProfile?.role !== 'admin') {
+    return showToast('Access Denied: শুধুমাত্র অ্যাডমিন সাবস্ক্রিপশন পরিবর্তন করতে পারেন');
+  }
+
   const msg = turnOn
     ? 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন চালু (ON +7 Days) করতে চান?'
     : 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন এখনই বন্ধ (OFF) করতে চান?';
