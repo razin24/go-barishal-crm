@@ -1178,7 +1178,9 @@ async function loadPassengersAndReports() {
     const safeName = escapeHTML(p.full_name || 'N/A');
     const safePhone = escapeHTML(p.phone || 'N/A');
     const rawPhoneAttr = escapeHTML(p.phone || '');
-    const safeStatus = escapeHTML(p.status || 'active');
+    const currentStatus = (p.status || 'active').toLowerCase();
+    const isSuspended = currentStatus === 'suspended';
+    const nextStatus = isSuspended ? 'active' : 'suspended';
 
     return `
       <tr>
@@ -1186,11 +1188,17 @@ async function loadPassengersAndReports() {
         <td>${safePhone}</td>
         <td>${Number(counts[p.id]) || 0} টি রাইড</td>
         <td>
-          <span class="status-badge sb-green">${safeStatus}</span>
-          <button class="btn btn-sm btn-white" style="margin-left:8px"
-            onclick="openResetModalForUser('${safeId}', '${safeName}', 'passenger', '${rawPhoneAttr}')">
-            Reset Pass
-          </button>
+          <div class="btn-row" style="align-items:center;">
+            <span class="status-badge ${isSuspended ? 'sb-red' : 'sb-green'}">${escapeHTML(currentStatus)}</span>
+            <button class="btn btn-sm ${isSuspended ? 'btn-success' : 'btn-danger'}"
+              onclick="setPassengerStatus('${safeId}', '${nextStatus}')">
+              ${isSuspended ? 'Activate' : 'Suspend'}
+            </button>
+            <button class="btn btn-sm btn-white"
+              onclick="openResetModalForUser('${safeId}', '${safeName}', 'passenger', '${rawPhoneAttr}')">
+              Reset Pass
+            </button>
+          </div>
         </td>
       </tr>
     `;
@@ -1207,6 +1215,19 @@ async function loadPassengersAndReports() {
   `).join('') || '<tr><td colspan="5">কোনো অভিযোগ রিপোর্ট নেই।</td></tr>';
 }
 
+async function setPassengerStatus(passengerId, newStatus) {
+  const label = newStatus === 'suspended' ? 'সাসপেন্ড (Suspend)' : 'সক্রিয় (Activate)';
+  if (!confirm(`আপনি কি এই যাত্রীকে ${label} করতে চান?`)) return;
+
+  const { error } = await db
+    .from('profiles')
+    .update({ status: newStatus })
+    .eq('id', passengerId);
+
+  if (error) return showToast('স্ট্যাটাস আপডেট ব্যর্থ: ' + error.message);
+  showToast(`যাত্রীর স্ট্যাটাস ${newStatus} করা হয়েছে!`);
+  loadPassengersAndReports();
+}
 // ============================================================
 // 9. FARE & APP SETTINGS (Synced with public_settings)
 // ============================================================
