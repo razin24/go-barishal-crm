@@ -1128,6 +1128,11 @@ function openResetModal() {
   document.getElementById('reset-phone-input').value = '';
   document.getElementById('reset-new-pass').value = '';
   document.getElementById('reset-user-box').classList.add('hidden');
+  const noteEl = document.getElementById('reset-confirm-note');
+  if (noteEl) {
+    noteEl.textContent = '';
+    noteEl.classList.add('hidden');
+  }
   document.getElementById('reset-modal').classList.remove('hidden');
 }
 
@@ -1152,6 +1157,9 @@ async function openResetModalForUser(userId, fullName, role, phone) {
 async function findUserByPhone(prefillPhone) {
   const p_phone = (prefillPhone || document.getElementById('reset-phone-input').value).trim();
   if (!p_phone) return showToast('ফোন নম্বর লিখুন');
+
+  const noteEl = document.getElementById('reset-confirm-note');
+  if (noteEl) noteEl.classList.add('hidden');
 
   const { data, error } = await sb.rpc('admin_find_user_by_phone', { p_phone });
   if (error || !data) {
@@ -1179,23 +1187,56 @@ function copyResetEmail() {
 async function submitNewPassword() {
   const p_user_id = document.getElementById('reset-target-uid').value;
   const p_new_password = document.getElementById('reset-new-pass').value.trim();
+  const userRole = (document.getElementById('reset-user-role')?.textContent || '').trim().toLowerCase();
+  const submitBtn = document.getElementById('reset-submit-btn');
+  const noteEl = document.getElementById('reset-confirm-note');
 
   if (!p_user_id) return showToast('আগে ইউজার নির্বাচন করুন');
   if (p_new_password.length < 6) return showToast('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
 
-  const { data, error } = await sb.rpc('admin_reset_user_password', {
-    p_user_id,
-    p_new_password
-  });
-
-  if (error || (data && data.success === false)) {
-    return showToast('পাসওয়ার্ড আপডেট ব্যর্থ: ' + (error?.message || data?.message));
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'আপডেট হচ্ছে...';
   }
 
-  showToast('পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!');
-  closeResetModal();
-}
+  try {
+    const { data, error } = await sb.rpc('admin_reset_user_password', {
+      p_user_id,
+      p_new_password
+    });
 
+    if (error || (data && data.success === false)) {
+      return showToast('পাসওয়ার্ড আপডেট ব্যর্থ: ' + (error?.message || data?.message));
+    }
+
+    if (userRole === 'passenger') {
+      const { error: flagError } = await db
+        .from('profiles')
+        .update({ must_change_password: true })
+        .eq('id', p_user_id);
+
+      if (flagError) {
+        return showToast('পাসওয়ার্ড সেট হয়েছে, কিন্তু must_change_password আপডেট ব্যর্থ: ' + flagError.message);
+      }
+
+      const confirmMsg = 'Temporary password set. The passenger will be prompted to create their own new password immediately upon next login.';
+      if (noteEl) {
+        noteEl.textContent = confirmMsg;
+        noteEl.classList.remove('hidden');
+      }
+      document.getElementById('reset-new-pass').value = '';
+      showToast(confirmMsg);
+    } else {
+      showToast('পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!');
+      closeResetModal();
+    }
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'পাসওয়ার্ড পরিবর্তন করুন';
+    }
+  }
+}
 // ============================================================
 // 11. PROMO CODES, SCHEDULED BANNERS & APP NOTICES
 // ============================================================
