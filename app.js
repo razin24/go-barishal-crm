@@ -43,7 +43,7 @@ function escapeHTML(str) {
 function sanitizeUrl(rawUrl) {
   const val = String(rawUrl || '').trim();
   if (!val) return '';
-  if (/^(https?:\/\/|data:image\/)/i.test(val)) {
+  if (/^https:\/\//i.test(val)) {
     return escapeHTML(val);
   }
   return '';
@@ -1341,10 +1341,14 @@ async function loadSettings() {
 let lastResetShareMessage = '';
 
 function generateAutoTempPassword() {
-  const arr = new Uint32Array(1);
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#';
+  const arr = new Uint32Array(12);
   window.crypto.getRandomValues(arr);
-  const digits = 100000 + (arr[0] % 900000);
-  return `GB${digits}`;
+  let pass = 'GB-';
+  for (let i = 0; i < arr.length; i++) {
+    pass += chars[arr[i] % chars.length];
+  }
+  return pass; // যেমন: GB-K9mP4xR7@wL2
 }
 
 function fillAutoTempPassword() {
