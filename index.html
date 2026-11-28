@@ -944,7 +944,7 @@
         <svg class="nav-svg" style="width:20px;height:20px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
 
-      <!-- PASSWORD RESET MODAL -->
+<!-- PASSWORD RESET MODAL -->
       <div id="reset-modal" class="modal-backdrop hidden">
         <div class="modal-card">
           <div class="card-top">
@@ -952,7 +952,7 @@
             <button class="icon-btn" onclick="closeResetModal()">✕</button>
           </div>
           <div class="form-group">
-            <label>ফোন নম্বর দিয়ে খুঁজুন</label>
+            <label>ফোন নম্বর দিয়ে খুঁজুন</label>
             <div style="display:flex;gap:8px;">
               <input type="text" id="reset-phone-input" class="sa-input" placeholder="017XXXXXXXX" />
               <button type="button" class="btn btn-royal" onclick="findUserByPhone()">Search</button>
@@ -965,11 +965,12 @@
               <button type="button" class="btn btn-sm btn-white" onclick="copyResetEmail()">Copy</button>
             </p>
             <div class="form-group mt-12">
-              <label>নতুন পাসওয়ার্ড দিন</label>
+              <label>নতুন অস্থায়ী পাসওয়ার্ড দিন (Temporary Password)</label>
               <input type="text" id="reset-new-pass" class="sa-input" placeholder="কমপক্ষে ৬ অক্ষর" />
             </div>
-            <button type="button" class="btn btn-royal btn-block" onclick="submitNewPassword()">পাসওয়ার্ড পরিবর্তন করুন</button>
+            <button type="button" id="reset-submit-btn" class="btn btn-royal btn-block" onclick="submitNewPassword()">পাসওয়ার্ড পরিবর্তন করুন</button>
           </div>
+          <div id="reset-confirm-note" class="hidden" style="margin-top:12px; padding:10px 12px; background:#DCFCE7; border:1px solid #BBF7D0; color:#14532D; border-radius:8px; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
         </div>
       </div>
     </div>
@@ -978,6 +979,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
