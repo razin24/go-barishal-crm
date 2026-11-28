@@ -1124,15 +1124,40 @@ async function loadSettings() {
 // ============================================================
 // 10. ID LOOKUP & PASSWORD RESET MODAL (RPC)
 // ============================================================
+let lastResetShareMessage = '';
+
+function generateAutoTempPassword() {
+  const digits = Math.floor(100000 + Math.random() * 900000);
+  return `GB${digits}`;
+}
+
+function fillAutoTempPassword() {
+  const passInput = document.getElementById('reset-new-pass');
+  if (passInput) {
+    passInput.value = generateAutoTempPassword();
+  }
+}
+
+function formatBdWhatsAppNumber(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('880')) return digits;
+  if (digits.startsWith('0')) return '88' + digits;
+  if (digits.length === 10 && digits.startsWith('1')) return '880' + digits;
+  return digits;
+}
+
 function openResetModal() {
   document.getElementById('reset-phone-input').value = '';
-  document.getElementById('reset-new-pass').value = '';
+  document.getElementById('reset-new-pass').value = generateAutoTempPassword();
   document.getElementById('reset-user-box').classList.add('hidden');
+  lastResetShareMessage = '';
+
   const noteEl = document.getElementById('reset-confirm-note');
-  if (noteEl) {
-    noteEl.textContent = '';
-    noteEl.classList.add('hidden');
-  }
+  const shareBox = document.getElementById('reset-share-box');
+  if (noteEl) noteEl.classList.add('hidden');
+  if (shareBox) shareBox.classList.add('hidden');
+
   document.getElementById('reset-modal').classList.remove('hidden');
 }
 
@@ -1175,6 +1200,7 @@ async function findUserByPhone(prefillPhone) {
   document.getElementById('reset-user-name').textContent = user.full_name || 'N/A';
   document.getElementById('reset-user-role').textContent = user.role || 'user';
   document.getElementById('reset-user-email').textContent = user.email || 'N/A';
+  fillAutoTempPassword();
   document.getElementById('reset-user-box').classList.remove('hidden');
 }
 
@@ -1184,12 +1210,30 @@ function copyResetEmail() {
   showToast('Login Email কপি হয়েছে: ' + email);
 }
 
+function copyResetShareMessage() {
+  if (!lastResetShareMessage) return;
+  navigator.clipboard.writeText(lastResetShareMessage);
+  showToast('মেসেজ ক্লিপবোর্ডে কপি হয়েছে!');
+}
+
 async function submitNewPassword() {
   const p_user_id = document.getElementById('reset-target-uid').value;
-  const p_new_password = document.getElementById('reset-new-pass').value.trim();
+  let p_new_password = document.getElementById('reset-new-pass').value.trim();
+
+  if (!p_new_password) {
+    p_new_password = generateAutoTempPassword();
+    document.getElementById('reset-new-pass').value = p_new_password;
+  }
+
+  const userName = (document.getElementById('reset-user-name')?.textContent || 'যাত্রী').trim();
+  const userPhone = (document.getElementById('reset-phone-input')?.value || '').trim();
   const userRole = (document.getElementById('reset-user-role')?.textContent || '').trim().toLowerCase();
   const submitBtn = document.getElementById('reset-submit-btn');
   const noteEl = document.getElementById('reset-confirm-note');
+  const noteTextEl = document.getElementById('reset-confirm-text');
+  const shareBox = document.getElementById('reset-share-box');
+  const issuedPassEl = document.getElementById('reset-issued-pass');
+  const waBtn = document.getElementById('reset-whatsapp-btn');
 
   if (!p_user_id) return showToast('আগে ইউজার নির্বাচন করুন');
   if (p_new_password.length < 6) return showToast('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
@@ -1220,12 +1264,22 @@ async function submitNewPassword() {
       }
 
       const confirmMsg = 'Temporary password set. The passenger will be prompted to create their own new password immediately upon next login.';
-      if (noteEl) {
-        noteEl.textContent = confirmMsg;
-        noteEl.classList.remove('hidden');
+      if (noteTextEl) noteTextEl.textContent = confirmMsg;
+      if (issuedPassEl) issuedPassEl.textContent = p_new_password;
+
+      lastResetShareMessage =
+        `Go Barishal: Assalamu Alaikum ${userName}, আপনার অ্যাকাউন্টের পাসওয়ার্ড রিসেট করা হয়েছে। Registered Mobile: ${userPhone || 'N/A'} | Temporary Password: ${p_new_password}। নিরাপত্তার জন্য লগইন করার পর নতুন পাসওয়ার্ড সেট করুন। সহায়তা: 09638306861 – Go Barishal Support`;
+
+      const waDigits = formatBdWhatsAppNumber(userPhone);
+      if (waBtn) {
+        waBtn.href = waDigits
+          ? `https://wa.me/${waDigits}?text=${encodeURIComponent(lastResetShareMessage)}`
+          : `https://wa.me/?text=${encodeURIComponent(lastResetShareMessage)}`;
       }
-      document.getElementById('reset-new-pass').value = '';
-      showToast(confirmMsg);
+
+      if (shareBox) shareBox.classList.remove('hidden');
+      if (noteEl) noteEl.classList.remove('hidden');
+      showToast('অস্থায়ী পাসওয়ার্ড সেট হয়েছে! এখন WhatsApp বা Copy ব্যবহার করতে পারেন।');
     } else {
       showToast('পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!');
       closeResetModal();
