@@ -2079,6 +2079,24 @@ document.addEventListener('click', (e) => {
     deletePromoCode(id);
   } else if (action === 'delete-mkt-camp') {
     deleteMarketingCampaign(id);
+  } else if (action === 'toggle-marketing') {
+    toggleMarketingWorkspace();
+  } else if (action === 'copy-mkt-asset') {
+    copyMktAsset(id);
+  } else if (action === 'switch-tab') {
+    switchTab(id);
+  } else if (action === 'close-reset-modal') {
+    closeResetModal();
+  } else if (action === 'find-user-phone') {
+    findUserByPhone();
+  } else if (action === 'copy-reset-email') {
+    copyResetEmail();
+  } else if (action === 'fill-auto-pass') {
+    fillAutoTempPassword();
+  } else if (action === 'submit-new-pass') {
+    submitNewPassword();
+  } else if (action === 'copy-reset-share') {
+    copyResetShareMessage();
   }
 });
 
