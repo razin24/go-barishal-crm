@@ -1112,51 +1112,25 @@ async function approvePaymentRpc(paymentId, decision) {
 }
 
 async function togglePaymentSubscription(paymentId, driverId, turnOn) {
-  const { data: { session } } = await db.auth.getSession();
-  if (!session?.user?.id) {
-    return showToast('অননুমোদিত অনুরোধ: আবার লগইন করুন');
-  }
-
-  const { data: adminProfile, error: profErr } = await db
-    .from('profiles')
-    .select('role')
-    .eq('id', session.user.id)
-    .single();
-
-  if (profErr || adminProfile?.role !== 'admin') {
-    return showToast('Access Denied: শুধুমাত্র অ্যাডমিন সাবস্ক্রিপশন পরিবর্তন করতে পারেন');
-  }
-
   const msg = turnOn
     ? 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন চালু (ON +7 Days) করতে চান?'
     : 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন এখনই বন্ধ (OFF) করতে চান?';
   if (!confirm(msg)) return;
 
-  const newExpiry = turnOn
-    ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    : null;
+  const { data, error } = await db.rpc('admin_toggle_subscription', {
+    p_payment_id: paymentId,
+    p_driver_id: driverId,
+    p_turn_on: Boolean(turnOn)
+  });
 
-  const { error: drvErr } = await db
-    .from('drivers')
-    .update({
-      package_expires_at: newExpiry,
-      ...(turnOn ? { status: 'approved' } : {})
-    })
-    .eq('id', driverId);
-
-  if (drvErr) {
-    return showToast('সাবস্ক্রিপশন আপডেট ব্যর্থ: ' + drvErr.message);
-  }
-
-  if (turnOn) {
-    await db.from('payments').update({ status: 'approved' }).eq('id', paymentId);
+  if (error || (data && data.success === false)) {
+    return showToast('সাবস্ক্রিপশন আপডেট ব্যর্থ: ' + (error?.message || data?.message));
   }
 
   showToast(turnOn ? 'সাবস্ক্রিপশন চালু (ON) করা হয়েছে!' : 'সাবস্ক্রিপশন বন্ধ (OFF) করা হয়েছে!');
   loadPayments();
   loadDashboard();
 }
-
 // ============================================================
 // 7. RIDES & DISPATCH MONITOR
 // ============================================================
