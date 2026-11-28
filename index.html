@@ -338,7 +338,7 @@
             </div>
           </section>
 
-          <!-- TAB 6: PASSENGERS & REPORTS -->
+        <!-- TAB 6: PASSENGERS & REPORTS -->
           <section id="tab-passengers" class="tab-view">
             <div class="sa-card">
               <div class="card-top wrap-gap">
@@ -349,14 +349,30 @@
                 </div>
               </div>
               <div id="view-passengers" class="table-wrap">
-                <table class="sa-table">
-                  <thead><tr><th>নাম</th><th>ফোন নম্বর</th><th>মোট রাইড</th><th>স্ট্যাটাস ও পাসওয়ার্ড</th></tr></thead>
+                <table class="sa-table" style="width:100%;">
+                  <thead>
+                    <tr>
+                      <th style="width:22%;">নাম</th>
+                      <th style="width:20%;">ফোন নম্বর</th>
+                      <th style="width:16%;">মোট রাইড</th>
+                      <th style="width:16%;">স্ট্যাটাস</th>
+                      <th style="width:26%; text-align:right;">অ্যাকশন</th>
+                    </tr>
+                  </thead>
                   <tbody id="passengers-tbody"></tbody>
                 </table>
               </div>
               <div id="view-reports" class="table-wrap hidden">
-                <table class="sa-table">
-                  <thead><tr><th>সময়</th><th>ধরন</th><th>কারণ ও বিবরণ</th><th>Ride ID</th><th>Driver ID</th></tr></thead>
+                <table class="sa-table" style="width:100%;">
+                  <thead>
+                    <tr>
+                      <th>সময়</th>
+                      <th>ধরন</th>
+                      <th>কারণ ও বিবরণ</th>
+                      <th>Ride ID</th>
+                      <th>Driver ID</th>
+                    </tr>
+                  </thead>
                   <tbody id="reports-tbody"></tbody>
                 </table>
               </div>
