@@ -9,6 +9,11 @@ const sb = db;
 
 let allDrivers = [];
 let allProfilesMap = {};
+let allPaymentsMap = {};
+let allRidesMap = {};
+let allPromosMap = {};
+let allMktCampaignsMap = {};
+let allLiveRidesMap = {};
 let activeTab = 'dashboard';
 let barChartObj = null;
 let doughnutChartObj = null;
@@ -749,6 +754,9 @@ async function refreshMapData(targetDriverId = null) {
     return true;
   });
 
+  allLiveRidesMap = {};
+  activeRides.forEach((r) => { allLiveRidesMap[r.id] = r; });
+
   const datalist = document.getElementById('map-riders-datalist');
   if (datalist) {
     datalist.innerHTML = allMapDriversCache.map((d) => {
@@ -859,13 +867,14 @@ async function refreshMapData(targetDriverId = null) {
     stripEl.innerHTML = activeRides.map((r) => {
       const drvEntry = r.driver_id ? driverMarkersMap[r.driver_id] : null;
       const riderName = drvEntry ? escapeHTML(drvEntry.profile.full_name || 'Rider') : 'রাইডার খোঁজা হচ্ছে...';
+      const safeRideId = escapeHTML(r.id);
       const safeDriverId = escapeHTML(r.driver_id || '');
-      const clickAttr = drvEntry
-        ? `onclick="trackDriverOnMap('${safeDriverId}')"`
-        : (r.pickup_lat && r.pickup_lng ? `onclick="fleetMap.setView([${Number(r.pickup_lat)}, ${Number(r.pickup_lng)}], 16)"` : '');
+      const dataAttrs = drvEntry
+        ? `data-action="track-driver" data-id="${safeDriverId}"`
+        : (r.pickup_lat && r.pickup_lng ? `data-action="focus-pickup" data-id="${safeRideId}"` : '');
 
       return `
-        <div class="live-ride-pill-card" ${clickAttr}>
+        <div class="live-ride-pill-card" ${dataAttrs}>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
             <span class="status-badge sb-red">${escapeHTML((r.status || '').toUpperCase())}</span>
             <strong>৳${Number(r.final_fare || r.offered_fare || 0)}</strong>
@@ -946,15 +955,12 @@ function renderDriversTable() {
     const validPass = exp && exp > now;
 
     const safeDriverId = escapeHTML(d.id);
-    const safeUserId = escapeHTML(d.user_id || d.id);
     const safeName = escapeHTML(prof.full_name || 'N/A');
     const safePhone = escapeHTML(prof.phone || '');
     const safeVehicleType = escapeHTML((d.vehicle_type || '').toUpperCase());
     const safeVehicleModel = escapeHTML(d.vehicle_model || '');
     const safeVehicleNumber = escapeHTML(d.vehicle_number || 'N/A');
     const safeStatus = escapeHTML(d.status || 'pending');
-    const safePkgExp = escapeHTML(d.package_expires_at || '');
-    const nextStatus = d.status === 'approved' ? 'suspended' : 'approved';
 
     return `
       <tr>
@@ -966,14 +972,14 @@ function renderDriversTable() {
         <td><span class="status-badge ${d.status === 'approved' ? 'sb-green' : 'sb-amber'}">${safeStatus}</span></td>
         <td>
           <div class="btn-row">
-            <button class="btn btn-sm btn-white" onclick="trackDriverOnMap('${safeDriverId}')">Map</button>
+            <button class="btn btn-sm btn-white" data-action="track-driver" data-id="${safeDriverId}">Map</button>
             <button class="btn btn-sm ${d.status === 'approved' ? 'btn-danger' : 'btn-success'}"
-              onclick="setDriverStatus('${safeDriverId}', '${nextStatus}')">
+              data-action="toggle-driver-status" data-id="${safeDriverId}">
               ${d.status === 'approved' ? 'Suspend' : 'Approve'}
             </button>
-            <button class="btn btn-sm btn-royal" onclick="grantWeeklyPass('${safeDriverId}', '${safePkgExp}')">+7 Days</button>
-            <button class="btn btn-sm btn-white" onclick="updateFreeRides('${safeDriverId}', ${Number(d.free_rides_left ?? 0)})">Free Rides</button>
-            <button class="btn btn-sm btn-white" onclick="openResetModalForUser('${safeUserId}', '${safeName}', 'driver', '${safePhone}')">Reset Pass</button>
+            <button class="btn btn-sm btn-royal" data-action="grant-pass" data-id="${safeDriverId}">+7 Days</button>
+            <button class="btn btn-sm btn-white" data-action="free-rides" data-id="${safeDriverId}">Free Rides</button>
+            <button class="btn btn-sm btn-white" data-action="reset-driver-pass" data-id="${safeDriverId}">Reset Pass</button>
           </div>
         </td>
       </tr>
@@ -1020,6 +1026,9 @@ async function loadPayments() {
   const drvMap = {};
   (drvRes.data || []).forEach((d) => { drvMap[d.id] = d; });
 
+  allPaymentsMap = {};
+  (payRes.data || []).forEach((p) => { allPaymentsMap[p.id] = p; });
+
   const now = new Date();
   const sorted = (payRes.data || []).sort((a, b) => (a.status === 'pending' ? -1 : 1));
 
@@ -1033,7 +1042,6 @@ async function loadPayments() {
     const isSubActive = Boolean(expDate && expDate > now);
 
     const safePayId = escapeHTML(p.id);
-    const safeDriverId = escapeHTML(p.driver_id || '');
     const safeName = escapeHTML(prof.full_name || 'Rider');
     const safePhone = escapeHTML(prof.phone || '');
     const safeTrx = escapeHTML(p.bkash_trx_id || 'N/A');
@@ -1044,16 +1052,16 @@ async function loadPayments() {
     if (p.status === 'pending') {
       actionButtons = `
         <div class="btn-row">
-          <button class="btn btn-sm btn-success" onclick="approvePaymentRpc('${safePayId}', 'approved')">Approve (+7d)</button>
-          <button class="btn btn-sm btn-danger" onclick="approvePaymentRpc('${safePayId}', 'rejected')">Reject</button>
+          <button class="btn btn-sm btn-success" data-action="approve-payment" data-id="${safePayId}">Approve (+7d)</button>
+          <button class="btn btn-sm btn-danger" data-action="reject-payment" data-id="${safePayId}">Reject</button>
         </div>
       `;
     } else if (p.status === 'approved') {
       actionButtons = isSubActive
-        ? `<button class="btn btn-sm btn-danger" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', false)">Off Sub</button>`
-        : `<button class="btn btn-sm btn-success" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', true)">On Sub (+7d)</button>`;
+        ? `<button class="btn btn-sm btn-danger" data-action="sub-off" data-id="${safePayId}">Off Sub</button>`
+        : `<button class="btn btn-sm btn-success" data-action="sub-on" data-id="${safePayId}">On Sub (+7d)</button>`;
     } else {
-      actionButtons = `<button class="btn btn-sm btn-success" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', true)">On Sub (+7d)</button>`;
+      actionButtons = `<button class="btn btn-sm btn-success" data-action="sub-on" data-id="${safePayId}">On Sub (+7d)</button>`;
     }
 
     return `
@@ -1063,7 +1071,7 @@ async function loadPayments() {
         <td><strong>৳${Number(p.amount) || 150}</strong></td>
         <td>
           <span class="trx-chip">${safeTrx}
-            <button class="btn btn-sm btn-white" onclick="copyTrx('${safeTrx}')">Copy</button>
+            <button class="btn btn-sm btn-white" data-action="copy-trx" data-id="${safePayId}">Copy</button>
           </span>
         </td>
         <td>
@@ -1141,6 +1149,9 @@ async function loadRides() {
   const drvUserMap = {};
   (drvRes.data || []).forEach((d) => { drvUserMap[d.id] = d.user_id; });
 
+  allRidesMap = {};
+  (ridesRes.data || []).forEach((r) => { allRidesMap[r.id] = r; });
+
   document.getElementById('rides-tbody').innerHTML = (ridesRes.data || []).map((r) => {
     const drvUid = drvUserMap[r.driver_id] || r.driver_id;
     const drvProf = allProfilesMap[drvUid] || {};
@@ -1167,14 +1178,14 @@ async function loadRides() {
         <td>
           ${safeDrvName}<br/>
           <span class="muted-text">${safeDrvPhone}</span>
-          ${r.driver_id ? `<br/><button class="btn btn-sm btn-white" style="margin-top:4px;" onclick="trackDriverOnMap('${safeDriverId}')">Track Rider</button>` : ''}
+          ${r.driver_id ? `<br/><button class="btn btn-sm btn-white" style="margin-top:4px;" data-action="track-driver" data-id="${safeDriverId}">Track Rider</button>` : ''}
         </td>
         <td><span class="status-badge sb-blue">${safeStatus}</span> ${r.rating ? `<br/><small>Rating: ${Number(r.rating)}</small>` : ''}</td>
         <td>
           ${ongoing ? `
             <div class="btn-row">
-              <button class="btn btn-sm btn-success" onclick="forceRideStatus('${safeRideId}', '${safeDriverId}', 'completed')">Complete</button>
-              <button class="btn btn-sm btn-danger" onclick="forceRideStatus('${safeRideId}', '${safeDriverId}', 'cancelled')">Cancel</button>
+              <button class="btn btn-sm btn-success" data-action="complete-ride" data-id="${safeRideId}">Complete</button>
+              <button class="btn btn-sm btn-danger" data-action="cancel-ride" data-id="${safeRideId}">Cancel</button>
             </div>
           ` : '—'}
         </td>
@@ -1219,6 +1230,7 @@ async function loadPassengersAndReports() {
   });
 
   const purePassengers = (profRes.data || []).filter((p) => !driverUidSet.has(p.id));
+  purePassengers.forEach((p) => { allProfilesMap[p.id] = p; });
 
   const counts = {};
   (ridesRes.data || []).forEach((r) => { counts[r.passenger_id] = (counts[r.passenger_id] || 0) + 1; });
@@ -1227,10 +1239,8 @@ async function loadPassengersAndReports() {
     const safeId = escapeHTML(p.id);
     const safeName = escapeHTML(p.full_name || 'N/A');
     const safePhone = escapeHTML(p.phone || 'N/A');
-    const rawPhoneAttr = escapeHTML(p.phone || '');
     const currentStatus = (p.status || 'active').toLowerCase();
     const isSuspended = currentStatus === 'suspended';
-    const nextStatus = isSuspended ? 'active' : 'suspended';
 
     return `
       <tr>
@@ -1247,12 +1257,12 @@ async function loadPassengersAndReports() {
           <div class="btn-row" style="justify-content:flex-end;gap:8px;flex-wrap:nowrap;">
             <button class="btn btn-sm ${isSuspended ? 'btn-success' : 'btn-danger'}"
               style="min-width:96px;height:32px;display:inline-flex;align-items:center;justify-content:center;"
-              onclick="setPassengerStatus('${safeId}', '${nextStatus}')">
+              data-action="toggle-passenger-status" data-id="${safeId}">
               ${isSuspended ? 'Activate' : 'Suspend'}
             </button>
             <button class="btn btn-sm btn-white"
               style="min-width:96px;height:32px;display:inline-flex;align-items:center;justify-content:center;"
-              onclick="openResetModalForUser('${safeId}', '${safeName}', 'passenger', '${rawPhoneAttr}')">
+              data-action="reset-passenger-pass" data-id="${safeId}">
               Reset Pass
             </button>
           </div>
@@ -1285,6 +1295,7 @@ async function setPassengerStatus(passengerId, newStatus) {
   showToast(`যাত্রীর স্ট্যাটাস ${newStatus} করা হয়েছে!`);
   loadPassengersAndReports();
 }
+
 // ============================================================
 // 9. FARE & APP SETTINGS (Synced with public_settings)
 // ============================================================
@@ -1310,12 +1321,14 @@ async function loadSettings() {
 }
 
 // ============================================================
-// 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + AUTO TEMP PASS + WHATSAPP)
+// 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + CRYPTO TEMP PASS + WHATSAPP)
 // ============================================================
 let lastResetShareMessage = '';
 
 function generateAutoTempPassword() {
-  const digits = Math.floor(100000 + Math.random() * 900000);
+  const arr = new Uint32Array(1);
+  window.crypto.getRandomValues(arr);
+  const digits = 100000 + (arr[0] % 900000);
   return `GB${digits}`;
 }
 
@@ -1384,9 +1397,13 @@ async function findUserByPhone(prefillPhone) {
     return showToast('এই ফোন নম্বরে কোনো অ্যাকাউন্ট নেই');
   }
 
-  document.getElementById('reset-target-uid').value = user.user_id || user.id;
+  const targetUid = user.user_id || user.id;
+  const isDriverInList = allDrivers.some((d) => (d.user_id || d.id) === targetUid);
+  const resolvedRole = isDriverInList ? 'driver' : (user.role || 'user');
+
+  document.getElementById('reset-target-uid').value = targetUid;
   document.getElementById('reset-user-name').textContent = user.full_name || 'N/A';
-  document.getElementById('reset-user-role').textContent = user.role || 'user';
+  document.getElementById('reset-user-role').textContent = resolvedRole;
   document.getElementById('reset-user-email').textContent = user.email || 'N/A';
   fillAutoTempPassword();
   document.getElementById('reset-user-box').classList.remove('hidden');
@@ -1641,14 +1658,14 @@ async function loadAnnouncements() {
           </td>
           <td>
             <label class="switch-toggle" title="Active / Pause">
-              <input type="checkbox" ${b.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${safeId}', this.checked)" />
+              <input type="checkbox" ${b.is_active ? 'checked' : ''} data-toggle-type="announcement" data-id="${safeId}" />
               <span class="switch-slider"></span>
             </label>
           </td>
           <td>
             <div class="btn-row">
-              <button class="btn btn-sm btn-white" onclick="editBannerAd('${safeId}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${safeId}')">Delete</button>
+              <button class="btn btn-sm btn-white" data-action="edit-banner" data-id="${safeId}">Edit</button>
+              <button class="btn btn-sm btn-danger" data-action="delete-ann" data-id="${safeId}">Delete</button>
             </div>
           </td>
         </tr>
@@ -1676,12 +1693,12 @@ async function loadAnnouncements() {
         </td>
         <td>
           <label class="switch-toggle" title="Active / Pause">
-            <input type="checkbox" ${a.is_active ? 'checked' : ''} onchange="toggleAnnouncement('${safeId}', this.checked)" />
+            <input type="checkbox" ${a.is_active ? 'checked' : ''} data-toggle-type="announcement" data-id="${safeId}" />
             <span class="switch-slider"></span>
           </label>
         </td>
         <td>
-          <button class="btn btn-sm btn-danger" onclick="deleteAnnouncement('${safeId}')">Delete</button>
+          <button class="btn btn-sm btn-danger" data-action="delete-ann" data-id="${safeId}">Delete</button>
         </td>
       </tr>
     `;
@@ -1712,6 +1729,9 @@ async function loadPromoCodes() {
 
   if (error) return showToast('প্রোমো কোড লোড ব্যর্থ: ' + error.message);
 
+  allPromosMap = {};
+  (data || []).forEach((p) => { allPromosMap[p.id] = p; });
+
   document.getElementById('promos-tbody').innerHTML = (data || []).map((p) => {
     const discLabel = p.discount_type === 'percent'
       ? `${Number(p.discount_value) || 0}% (Max ৳${Number(p.max_discount) || 0})`
@@ -1738,12 +1758,12 @@ async function loadPromoCodes() {
         </td>
         <td>
           <label class="switch-toggle" title="Active / Inactive">
-            <input type="checkbox" ${p.is_active ? 'checked' : ''} onchange="togglePromoCode('${safeId}', this.checked)" />
+            <input type="checkbox" ${p.is_active ? 'checked' : ''} data-toggle-type="promo" data-id="${safeId}" />
             <span class="switch-slider"></span>
           </label>
         </td>
         <td>
-          <button class="btn btn-sm btn-danger" onclick="deletePromoCode('${safeId}')">Delete</button>
+          <button class="btn btn-sm btn-danger" data-action="delete-promo" data-id="${safeId}">Delete</button>
         </td>
       </tr>
     `;
@@ -1833,6 +1853,9 @@ async function loadMarketingHub() {
   const campaigns = sheetData.campaigns || [];
   const tasks = sheetData.tasks || [];
 
+  allMktCampaignsMap = {};
+  campaigns.forEach((c) => { allMktCampaignsMap[c.id] = c; });
+
   const weeklyUsers = profiles.filter((p) => p.created_at && p.created_at >= sevenDaysAgo).length;
   const monthlyUsers = profiles.filter((p) => p.created_at && p.created_at >= thirtyDaysAgo).length;
 
@@ -1897,7 +1920,7 @@ async function loadMarketingHub() {
 
       return `
         <label style="display:flex; align-items:flex-start; gap:10px; padding:10px; border:1px solid #E2E8F0; border-radius:10px; background:${t.is_done ? '#F0FDF4' : '#FFFFFF'}; cursor:pointer;">
-          <input type="checkbox" ${t.is_done ? 'checked' : ''} onchange="toggleMarketingTask('${safeTaskId}', this.checked)" style="margin-top:3px; accent-color:#4A148C;" />
+          <input type="checkbox" ${t.is_done ? 'checked' : ''} data-toggle-type="mkt-task" data-id="${safeTaskId}" style="margin-top:3px; accent-color:#4A148C;" />
           <div style="flex:1;">
             <div style="font-size:11px; font-weight:700; color:#4A148C;">${safePhase} • টার্গেট: ${safeMetric}</div>
             <div style="font-size:13px; font-weight:600; color:${t.is_done ? '#15803D' : '#0F172A'}; text-decoration:${t.is_done ? 'line-through' : 'none'};">${safeTitle}</div>
@@ -1924,7 +1947,7 @@ async function loadMarketingHub() {
           <td><strong>৳${Number(c.spend_bdt) || 0}</strong></td>
           <td>Reach: ${Number(c.ad_reach) || 0} • Clicks: ${Number(c.link_clicks) || 0}</td>
           <td class="muted-text">${safeNotes}</td>
-          <td><button class="btn btn-sm btn-danger" onclick="deleteMarketingCampaign('${safeCampId}')">Delete</button></td>
+          <td><button class="btn btn-sm btn-danger" data-action="delete-mkt-camp" data-id="${safeCampId}">Delete</button></td>
         </tr>
       `;
     }).join('') || '<tr><td colspan="7">Google Sheet-এ এখনো কোনো মার্কেটিং খরচ যোগ করা হয়নি।</td></tr>';
@@ -1958,3 +1981,94 @@ function copyMktAsset(key) {
   navigator.clipboard.writeText(el.textContent.trim());
   showToast('অ্যাড কপি ক্লিপবোর্ডে কপি হয়েছে!');
 }
+
+// ============================================================
+// 13. CENTRAL DELEGATED CLICK & CHANGE HANDLERS (NO INLINE DB VALUES)
+// ============================================================
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+
+  const action = btn.dataset.action;
+  const id = btn.dataset.id || '';
+
+  if (action === 'track-driver') {
+    trackDriverOnMap(id);
+  } else if (action === 'focus-pickup') {
+    const ride = allLiveRidesMap[id];
+    if (ride && ride.pickup_lat && ride.pickup_lng && fleetMap) {
+      fleetMap.setView([Number(ride.pickup_lat), Number(ride.pickup_lng)], 16);
+    }
+  } else if (action === 'toggle-driver-status') {
+    const drv = allDrivers.find((d) => String(d.id) === String(id));
+    if (!drv) return;
+    setDriverStatus(drv.id, drv.status === 'approved' ? 'suspended' : 'approved');
+  } else if (action === 'grant-pass') {
+    const drv = allDrivers.find((d) => String(d.id) === String(id));
+    if (!drv) return;
+    grantWeeklyPass(drv.id, drv.package_expires_at || '');
+  } else if (action === 'free-rides') {
+    const drv = allDrivers.find((d) => String(d.id) === String(id));
+    if (!drv) return;
+    updateFreeRides(drv.id, Number(drv.free_rides_left ?? 0));
+  } else if (action === 'reset-driver-pass') {
+    const drv = allDrivers.find((d) => String(d.id) === String(id));
+    if (!drv) return;
+    const uid = drv.user_id || drv.id;
+    const prof = allProfilesMap[uid] || {};
+    openResetModalForUser(uid, prof.full_name || 'Rider', 'driver', prof.phone || '');
+  } else if (action === 'copy-trx') {
+    const pay = allPaymentsMap[id];
+    if (pay && pay.bkash_trx_id) copyTrx(pay.bkash_trx_id);
+  } else if (action === 'approve-payment') {
+    approvePaymentRpc(id, 'approved');
+  } else if (action === 'reject-payment') {
+    approvePaymentRpc(id, 'rejected');
+  } else if (action === 'sub-on') {
+    const pay = allPaymentsMap[id];
+    if (pay) togglePaymentSubscription(pay.id, pay.driver_id, true);
+  } else if (action === 'sub-off') {
+    const pay = allPaymentsMap[id];
+    if (pay) togglePaymentSubscription(pay.id, pay.driver_id, false);
+  } else if (action === 'complete-ride') {
+    const ride = allRidesMap[id];
+    if (ride) forceRideStatus(ride.id, ride.driver_id || '', 'completed');
+  } else if (action === 'cancel-ride') {
+    const ride = allRidesMap[id];
+    if (ride) forceRideStatus(ride.id, ride.driver_id || '', 'cancelled');
+  } else if (action === 'toggle-passenger-status') {
+    const prof = allProfilesMap[id];
+    if (!prof) return;
+    const next = (prof.status || 'active').toLowerCase() === 'suspended' ? 'active' : 'suspended';
+    setPassengerStatus(prof.id, next);
+  } else if (action === 'reset-passenger-pass') {
+    const prof = allProfilesMap[id];
+    if (!prof) return;
+    openResetModalForUser(prof.id, prof.full_name || 'Passenger', 'passenger', prof.phone || '');
+  } else if (action === 'edit-banner') {
+    editBannerAd(id);
+  } else if (action === 'delete-ann') {
+    deleteAnnouncement(id);
+  } else if (action === 'delete-promo') {
+    deletePromoCode(id);
+  } else if (action === 'delete-mkt-camp') {
+    deleteMarketingCampaign(id);
+  }
+});
+
+document.addEventListener('change', (e) => {
+  const input = e.target.closest('input[data-toggle-type]');
+  if (!input) return;
+
+  const type = input.dataset.toggleType;
+  const id = input.dataset.id || '';
+  const checked = Boolean(input.checked);
+
+  if (type === 'announcement') {
+    toggleAnnouncement(id, checked);
+  } else if (type === 'promo') {
+    togglePromoCode(id, checked);
+  } else if (type === 'mkt-task') {
+    toggleMarketingTask(id, checked);
+  }
+});
