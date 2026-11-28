@@ -965,12 +965,31 @@
               <button type="button" class="btn btn-sm btn-white" onclick="copyResetEmail()">Copy</button>
             </p>
             <div class="form-group mt-12">
-              <label>নতুন অস্থায়ী পাসওয়ার্ড দিন (Temporary Password)</label>
-              <input type="text" id="reset-new-pass" class="sa-input" placeholder="কমপক্ষে ৬ অক্ষর" />
+              <label>অস্থায়ী পাসওয়ার্ড (Auto-Generated Temporary Password)</label>
+              <div style="display:flex; gap:8px;">
+                <input type="text" id="reset-new-pass" class="sa-input" placeholder="Auto-generated password" style="font-weight:700; letter-spacing:0.04em;" />
+                <button type="button" class="btn btn-sm btn-white" onclick="fillAutoTempPassword()">New Auto</button>
+              </div>
             </div>
             <button type="button" id="reset-submit-btn" class="btn btn-royal btn-block" onclick="submitNewPassword()">পাসওয়ার্ড পরিবর্তন করুন</button>
           </div>
-          <div id="reset-confirm-note" class="hidden" style="margin-top:12px; padding:10px 12px; background:#DCFCE7; border:1px solid #BBF7D0; color:#14532D; border-radius:8px; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
+
+          <div id="reset-confirm-note" class="hidden" style="margin-top:12px; padding:12px; background:#DCFCE7; border:1px solid #BBF7D0; color:#14532D; border-radius:10px; font-size:12.5px; line-height:1.5;">
+            <div id="reset-confirm-text" style="font-weight:600; margin-bottom:10px;"></div>
+            <div id="reset-share-box" class="hidden" style="background:#FFFFFF; border:1px solid #BBF7D0; border-radius:8px; padding:10px;">
+              <div style="font-size:11.5px; color:#334155; margin-bottom:8px;">
+                <strong>Temporary Password:</strong> <code id="reset-issued-pass" style="font-size:13px; color:#4A148C; font-weight:700;"></code>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <a id="reset-whatsapp-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="background:#16A34A; color:#FFFFFF; flex:1;">
+                  Send via WhatsApp
+                </a>
+                <button type="button" class="btn btn-sm btn-white" style="flex:1;" onclick="copyResetShareMessage()">
+                  Copy Message
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -979,6 +998,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
