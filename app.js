@@ -1007,31 +1007,54 @@ async function updateFreeRides(driverId, current) {
 }
 
 // ============================================================
-// 6. BKASH WEEKLY PASS VERIFICATION (RPC)
+// 6. BKASH WEEKLY PASS VERIFICATION (RPC + SUBSCRIPTION ON/OFF)
 // ============================================================
 async function loadPayments() {
   showTableLoader('payments-tbody', 6, 'বিকাশ পেমেন্ট রেকর্ড লোড হচ্ছে...');
   await cacheProfiles();
   const [payRes, drvRes] = await Promise.all([
     db.from('payments').select('*').order('submitted_at', { ascending: false }),
-    db.from('drivers').select('id, user_id')
+    db.from('drivers').select('id, user_id, package_expires_at')
   ]);
 
-  const drvUserMap = {};
-  (drvRes.data || []).forEach((d) => { drvUserMap[d.id] = d.user_id; });
+  const drvMap = {};
+  (drvRes.data || []).forEach((d) => { drvMap[d.id] = d; });
 
+  const now = new Date();
   const sorted = (payRes.data || []).sort((a, b) => (a.status === 'pending' ? -1 : 1));
+
   document.getElementById('payments-tbody').innerHTML = sorted.map((p) => {
-    const uid = drvUserMap[p.driver_id] || p.driver_id;
+    const drv = drvMap[p.driver_id] || {};
+    const uid = drv.user_id || p.driver_id;
     const prof = allProfilesMap[uid] || {};
     const cls = p.status === 'approved' ? 'sb-green' : p.status === 'rejected' ? 'sb-red' : 'sb-amber';
 
+    const expDate = drv.package_expires_at ? new Date(drv.package_expires_at) : null;
+    const isSubActive = Boolean(expDate && expDate > now);
+
     const safePayId = escapeHTML(p.id);
+    const safeDriverId = escapeHTML(p.driver_id || '');
     const safeName = escapeHTML(prof.full_name || 'Rider');
     const safePhone = escapeHTML(prof.phone || '');
     const safeTrx = escapeHTML(p.bkash_trx_id || 'N/A');
     const safeStatus = escapeHTML(p.status || 'pending');
     const safeTime = p.submitted_at ? escapeHTML(new Date(p.submitted_at).toLocaleString()) : 'N/A';
+
+    let actionButtons = '';
+    if (p.status === 'pending') {
+      actionButtons = `
+        <div class="btn-row">
+          <button class="btn btn-sm btn-success" onclick="approvePaymentRpc('${safePayId}', 'approved')">Approve (+7d)</button>
+          <button class="btn btn-sm btn-danger" onclick="approvePaymentRpc('${safePayId}', 'rejected')">Reject</button>
+        </div>
+      `;
+    } else if (p.status === 'approved') {
+      actionButtons = isSubActive
+        ? `<button class="btn btn-sm btn-danger" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', false)">Off Sub</button>`
+        : `<button class="btn btn-sm btn-success" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', true)">On Sub (+7d)</button>`;
+    } else {
+      actionButtons = `<button class="btn btn-sm btn-success" onclick="togglePaymentSubscription('${safePayId}', '${safeDriverId}', true)">On Sub (+7d)</button>`;
+    }
 
     return `
       <tr>
@@ -1043,15 +1066,11 @@ async function loadPayments() {
             <button class="btn btn-sm btn-white" onclick="copyTrx('${safeTrx}')">Copy</button>
           </span>
         </td>
-        <td><span class="status-badge ${cls}">${safeStatus}</span></td>
         <td>
-          ${p.status === 'pending' ? `
-            <div class="btn-row">
-              <button class="btn btn-sm btn-success" onclick="approvePaymentRpc('${safePayId}', 'approved')">Approve (+7d)</button>
-              <button class="btn btn-sm btn-danger" onclick="approvePaymentRpc('${safePayId}', 'rejected')">Reject</button>
-            </div>
-          ` : '—'}
+          <span class="status-badge ${cls}">${safeStatus}</span>
+          ${p.status === 'approved' ? `<div class="muted-text" style="font-size:11px;margin-top:3px;">Pass: ${isSubActive ? 'ON (' + escapeHTML(expDate.toLocaleDateString()) + ')' : 'OFF / Expired'}</div>` : ''}
         </td>
+        <td>${actionButtons}</td>
       </tr>
     `;
   }).join('') || '<tr><td colspan="6">কোনো পেমেন্ট রেকর্ড নেই।</td></tr>';
@@ -1073,6 +1092,37 @@ async function approvePaymentRpc(paymentId, decision) {
     return showToast('ত্রুটি: ' + (error?.message || data?.message));
   }
   showToast(`পেমেন্ট ${decision} হয়েছে!`);
+  loadPayments();
+  loadDashboard();
+}
+
+async function togglePaymentSubscription(paymentId, driverId, turnOn) {
+  const msg = turnOn
+    ? 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন চালু (ON +7 Days) করতে চান?'
+    : 'আপনি কি এই ড্রাইভারের সাপ্তাহিক সাবস্ক্রিপশন এখনই বন্ধ (OFF) করতে চান?';
+  if (!confirm(msg)) return;
+
+  const newExpiry = turnOn
+    ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    : null;
+
+  const { error: drvErr } = await db
+    .from('drivers')
+    .update({
+      package_expires_at: newExpiry,
+      ...(turnOn ? { status: 'approved' } : {})
+    })
+    .eq('id', driverId);
+
+  if (drvErr) {
+    return showToast('সাবস্ক্রিপশন আপডেট ব্যর্থ: ' + drvErr.message);
+  }
+
+  if (turnOn) {
+    await db.from('payments').update({ status: 'approved' }).eq('id', paymentId);
+  }
+
+  showToast(turnOn ? 'সাবস্ক্রিপশন চালু (ON) করা হয়েছে!' : 'সাবস্ক্রিপশন বন্ধ (OFF) করা হয়েছে!');
   loadPayments();
   loadDashboard();
 }
