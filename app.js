@@ -926,6 +926,8 @@ function renderDriversTable() {
 
   const rows = allDrivers.filter((d) => {
     const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
+    if (prof.role && prof.role !== 'driver') return false;
+
     const hay = `${prof.full_name || ''} ${prof.phone || ''} ${d.vehicle_number || ''}`.toLowerCase();
     if (q && !hay.includes(q)) return false;
 
@@ -1153,16 +1155,25 @@ function togglePassReport(type) {
 
 async function loadPassengersAndReports() {
   showTableLoader('passengers-tbody', 4, 'যাত্রী তালিকা লোড হচ্ছে...');
-  const [profRes, ridesRes, repRes] = await Promise.all([
+  const [profRes, drvRes, ridesRes, repRes] = await Promise.all([
     db.from('profiles').select('*').eq('role', 'passenger'),
+    db.from('drivers').select('id, user_id'),
     db.from('rides').select('passenger_id'),
     db.from('reports').select('*').order('created_at', { ascending: false })
   ]);
 
+  const driverUidSet = new Set();
+  (drvRes.data || []).forEach((d) => {
+    if (d.user_id) driverUidSet.add(d.user_id);
+    if (d.id) driverUidSet.add(d.id);
+  });
+
+  const purePassengers = (profRes.data || []).filter((p) => !driverUidSet.has(p.id));
+
   const counts = {};
   (ridesRes.data || []).forEach((r) => { counts[r.passenger_id] = (counts[r.passenger_id] || 0) + 1; });
 
-  document.getElementById('passengers-tbody').innerHTML = (profRes.data || []).map((p) => {
+  document.getElementById('passengers-tbody').innerHTML = purePassengers.map((p) => {
     const safeId = escapeHTML(p.id);
     const safeName = escapeHTML(p.full_name || 'N/A');
     const safePhone = escapeHTML(p.phone || 'N/A');
