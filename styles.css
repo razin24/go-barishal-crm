@@ -1883,3 +1883,31 @@ body.initial-boot .gb-preloader {
     grid-template-columns: 1fr;
   }
 }
+/* ============================================================
+   RIDER ONBOARDING, VERIFIED BADGE & PENDING HIGHLIGHT
+   ============================================================ */
+.row-pending-highlight td {
+  background-color: #FAF5FF !important;
+}
+
+.row-pending-highlight td:first-child {
+  border-left: 4px solid var(--royal);
+}
+
+.text-skipped {
+  color: var(--text-dim);
+  font-style: italic;
+  font-size: 11.5px;
+}
+
+.btn-verified-on {
+  background: var(--green-bg);
+  color: var(--green-text);
+  border-color: var(--green-border);
+}
+
+.btn-verified-off {
+  background: var(--royal-soft);
+  color: var(--royal);
+  border-color: var(--royal-border);
+}
