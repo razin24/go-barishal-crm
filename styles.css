@@ -695,6 +695,7 @@ body.initial-boot .gb-preloader {
 
 .content-body {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding-bottom: 24px;
