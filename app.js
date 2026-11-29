@@ -417,7 +417,7 @@ async function verifyAdminSession(userId) {
     .eq('id', userId)
     .single();
 
-  if (error || !profile || profile.role !== 'admin') {
+ if (error || !profile || !['admin', 'super_admin'].includes(profile.role)) {
     await db.auth.signOut();
     errBox.textContent = 'Access Denied: Admin privileges required';
     errBox.classList.remove('hidden');
