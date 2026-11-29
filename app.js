@@ -392,18 +392,26 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   btn.textContent = 'যাচাই করা হচ্ছে...';
 
   // ১. সার্ভার-সাইড লকডাউন যাচাই (অন্য ব্রাউজার বা ইনকগনিটো থেকেও ব্লক করবে)
-  const { data: lockCheck } = await db.rpc('check_or_record_login_attempt', {
+  const { data: lockCheck, error: lockError } = await db.rpc('check_or_record_login_attempt', {
     p_email: email,
     p_action: 'check'
   });
 
-  if (lockCheck && lockCheck.locked) {
+  if (lockError || !lockCheck) {
+    if (window.turnstile) turnstile.reset();
+    btn.disabled = false;
+    btn.textContent = 'সাইন ইন করুন';
+    errBox.textContent = 'সার্ভার নিরাপত্তা যাচাই ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।';
+    errBox.classList.remove('hidden');
+    return;
+  }
+
+  if (lockCheck.locked) {
     if (window.turnstile) turnstile.reset();
     const unlockAt = Date.now() + (Number(lockCheck.seconds_left) || 300) * 1000;
     startLockCountdown(unlockAt);
     return;
   }
-
   // ২. Supabase Auth পাসওয়ার্ড যাচাই
   const { data, error } = await db.auth.signInWithPassword({ email, password });
 
