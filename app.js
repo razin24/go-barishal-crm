@@ -1387,7 +1387,7 @@ async function findUserByPhone(prefillPhone) {
   const noteEl = document.getElementById('reset-confirm-note');
   if (noteEl) noteEl.classList.add('hidden');
 
-  const { data, error } = await sb.rpc('admin_find_user_by_phone', { p_phone });
+  const { data, error } = await db.rpc('admin_find_user_by_phone', { p_phone });
   if (error || !data) {
     return showToast('ইউজার পাওয়া যায়নি: ' + (error?.message || 'Not found'));
   }
@@ -1449,7 +1449,7 @@ async function submitNewPassword() {
   }
 
   try {
-    const { data, error } = await sb.rpc('admin_reset_user_password', {
+    const { data, error } = await db.rpc('admin_reset_user_password', {
       p_user_id,
       p_new_password
     });
@@ -1496,7 +1496,6 @@ async function submitNewPassword() {
     }
   }
 }
-
 // ============================================================
 // 11. PROMO CODES, SCHEDULED BANNERS & APP NOTICES
 // ============================================================
