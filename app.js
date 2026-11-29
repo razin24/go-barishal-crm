@@ -63,9 +63,9 @@ async function postToMarketingSheet(payload) {
     throw new Error('Unauthorized: Admin session expired. Please sign in again.');
   }
 
-  await fetch(MKT_SHEET_API_URL, {
+  const res = await fetch(MKT_SHEET_API_URL, {
     method: 'POST',
-    mode: 'no-cors',
+    redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       ...payload,
@@ -73,7 +73,16 @@ async function postToMarketingSheet(payload) {
     })
   });
 
-  return { success: true };
+  if (!res.ok) {
+    throw new Error(`HTTP Error: ${res.status}`);
+  }
+
+  const data = await res.json();
+  if (!data || data.success === false || data.error) {
+    throw new Error(data?.error || 'Google Sheet আপডেট ব্যর্থ হয়েছে');
+  }
+
+  return data;
 }
 
 function showToast(msg) {
