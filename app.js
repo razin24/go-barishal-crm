@@ -75,12 +75,6 @@ async function postToMarketingSheet(payload) {
 
   return { success: true };
 }
-  const data = await res.json();
-  if (data && data.error) {
-    throw new Error(data.error);
-  }
-  return data;
-}
 
 function showToast(msg) {
   const box = document.getElementById('toast-container');
