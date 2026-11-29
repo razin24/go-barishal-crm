@@ -967,14 +967,17 @@ function trackDriverOnMap(driverId) {
 }
 
 // ============================================================
-// 5. DRIVER MANAGEMENT
+// 5. DRIVER MANAGEMENT (ONBOARDING, VERIFIED & FLEET)
 // ============================================================
 async function loadDrivers() {
-  showTableLoader('drivers-tbody', 7, 'ড্রাইভার তালিকা লোড হচ্ছে...');
+  showTableLoader('drivers-tbody', 8, 'ড্রাইভার তালিকা লোড হচ্ছে...');
   await cacheProfiles();
   const { data, error } = await db.from('drivers').select('*').order('created_at', { ascending: false });
   if (error) return showToast('ড্রাইভার লোড ব্যর্থ হয়েছে: ' + error.message);
-  allDrivers = data || [];
+
+  // Pending আবেদনগুলোকে সবার ওপরে সাজানো
+  const weight = { pending: 1, approved: 2, rejected: 3, suspended: 4 };
+  allDrivers = (data || []).sort((a, b) => (weight[a.status] || 5) - (weight[b.status] || 5));
   renderDriversTable();
 }
 
@@ -985,15 +988,16 @@ function renderDriversTable() {
 
   const rows = allDrivers.filter((d) => {
     const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
-    if (prof.role && prof.role !== 'driver') return false;
+    if (prof.role && prof.role !== 'driver' && d.status !== 'pending') return false;
 
-    const hay = `${prof.full_name || ''} ${prof.phone || ''} ${d.vehicle_number || ''}`.toLowerCase();
+    const hay = `${prof.full_name || ''} ${prof.phone || ''} ${d.area || ''} ${d.vehicle_number || ''}`.toLowerCase();
     if (q && !hay.includes(q)) return false;
 
     const expired = !d.package_expires_at || new Date(d.package_expires_at) < now;
     if (filter === 'online') return d.is_online;
     if (filter === 'approved') return d.status === 'approved';
-    if (filter === 'pending') return d.status === 'pending';
+    if (filter === 'pending') return (d.status || 'pending') === 'pending';
+    if (filter === 'rejected') return d.status === 'rejected';
     if (filter === 'suspended') return d.status === 'suspended';
     if (filter === 'expired') return expired;
     return true;
@@ -1007,26 +1011,54 @@ function renderDriversTable() {
     const safeDriverId = escapeHTML(d.id);
     const safeName = escapeHTML(prof.full_name || 'N/A');
     const safePhone = escapeHTML(prof.phone || '');
-    const safeVehicleType = escapeHTML((d.vehicle_type || '').toUpperCase());
+    const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : '<span class="text-skipped">এলাকা দেওয়া হয়নি</span>';
+    const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : '<span class="text-skipped">Skipped</span>';
+    const safeLicense = d.license_number && d.license_number.trim() ? escapeHTML(d.license_number) : '<span class="text-skipped">Skipped</span>';
+    const safeVehicleType = escapeHTML((d.vehicle_type || 'bike').toUpperCase());
     const safeVehicleModel = escapeHTML(d.vehicle_model || '');
-    const safeVehicleNumber = escapeHTML(d.vehicle_number || 'N/A');
-    const safeStatus = escapeHTML(d.status || 'pending');
+    const safeVehicleNumber = d.vehicle_number && d.vehicle_number.trim()
+      ? escapeHTML(d.vehicle_number)
+      : '<span class="text-skipped">Skipped / দেওয়া হয়নি</span>';
+
+    const st = d.status || 'pending';
+    const safeStatus = escapeHTML(st);
+    const statusCls = st === 'approved' ? 'sb-green' : (st === 'rejected' || st === 'suspended' ? 'sb-red' : 'sb-amber');
+    const rowCls = st === 'pending' ? 'row-pending-highlight' : '';
+
+    const verifiedBadge = d.is_verified
+      ? '<span class="status-badge sb-green" style="margin-left:4px;">✔ Verified</span>'
+      : '';
+
+    const termsBadge = d.terms_accepted
+      ? '<span class="status-badge sb-blue" style="margin-top:4px;">✓ নীতিমালা সম্মত</span>'
+      : '<span class="text-skipped" style="display:block;margin-top:3px;">নীতিমালা অসম্মত</span>';
 
     return `
-      <tr>
-        <td><strong>${safeName}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span><br/><span class="muted-text">${safePhone}</span></td>
-        <td><span class="status-badge sb-blue">${safeVehicleType}</span><br/>${safeVehicleModel} (${safeVehicleNumber})</td>
+      <tr class="${rowCls}">
+        <td>
+          <strong>${safeName}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span>${verifiedBadge}<br/>
+          <span class="muted-text">${safePhone}</span><br/>
+          ${termsBadge}
+        </td>
+        <td>
+          <strong>${safeArea}</strong><br/>
+          <span class="muted-text" style="font-size:11.5px;">NID: ${safeNid}</span><br/>
+          <span class="muted-text" style="font-size:11.5px;">License: ${safeLicense}</span>
+        </td>
+        <td><span class="status-badge sb-blue">${safeVehicleType}</span><br/>${safeVehicleModel ? safeVehicleModel + ' • ' : ''}${safeVehicleNumber}</td>
         <td>Rating: ${Number(d.rating_avg || 0).toFixed(1)} (${Number(d.rating_count) || 0})<br/><span class="muted-text">${Number(d.total_rides) || 0} রাইড • ৳${Number(d.total_earnings) || 0}</span></td>
         <td><strong>${Number(d.free_rides_left ?? 0)}</strong></td>
         <td><span class="status-badge ${validPass ? 'sb-green' : 'sb-red'}">${validPass ? escapeHTML(exp.toLocaleDateString()) : 'Expired'}</span></td>
-        <td><span class="status-badge ${d.status === 'approved' ? 'sb-green' : 'sb-amber'}">${safeStatus}</span></td>
+        <td><span class="status-badge ${statusCls}">${safeStatus}</span></td>
         <td>
           <div class="btn-row">
-            <button class="btn btn-sm btn-white" data-action="track-driver" data-id="${safeDriverId}">Map</button>
-            <button class="btn btn-sm ${d.status === 'approved' ? 'btn-danger' : 'btn-success'}"
-              data-action="toggle-driver-status" data-id="${safeDriverId}">
-              ${d.status === 'approved' ? 'Suspend' : 'Approve'}
+            ${st !== 'approved' ? `<button class="btn btn-sm btn-success" data-action="approve-driver" data-id="${safeDriverId}">Approve</button>` : ''}
+            ${st !== 'rejected' && st !== 'approved' ? `<button class="btn btn-sm btn-danger" data-action="reject-driver" data-id="${safeDriverId}">Reject</button>` : ''}
+            ${st === 'approved' ? `<button class="btn btn-sm btn-danger" data-action="suspend-driver" data-id="${safeDriverId}">Suspend</button>` : ''}
+            <button class="btn btn-sm ${d.is_verified ? 'btn-verified-on' : 'btn-verified-off'}" data-action="toggle-verified" data-id="${safeDriverId}">
+              ${d.is_verified ? '✔ Verified' : 'Mark Verified'}
             </button>
+            <button class="btn btn-sm btn-white" data-action="track-driver" data-id="${safeDriverId}">Map</button>
             <button class="btn btn-sm btn-royal" data-action="grant-pass" data-id="${safeDriverId}">+7 Days</button>
             <button class="btn btn-sm btn-white" data-action="free-rides" data-id="${safeDriverId}">Free Rides</button>
             <button class="btn btn-sm btn-white" data-action="reset-driver-pass" data-id="${safeDriverId}">Reset Pass</button>
@@ -1034,13 +1066,40 @@ function renderDriversTable() {
         </td>
       </tr>
     `;
-  }).join('') || '<tr><td colspan="7">কোনো ড্রাইভার পাওয়া যায়নি।</td></tr>';
+  }).join('') || '<tr><td colspan="8">কোনো ড্রাইভার পাওয়া যায়নি।</td></tr>';
 }
 
 async function setDriverStatus(driverId, status) {
-  const { error } = await db.from('drivers').update({ status }).eq('id', driverId);
-  if (error) return showToast('আপডেট ব্যর্থ হয়েছে');
-  showToast(`ড্রাইভার স্ট্যাটাস ${status} করা হয়েছে`);
+  const drv = allDrivers.find((d) => String(d.id) === String(driverId));
+  const { error } = await db
+    .from('drivers')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', driverId);
+  if (error) return showToast('আপডেট ব্যর্থ হয়েছে: ' + error.message);
+
+  // অনুমোদন দিলে profiles টেবিলেও role = 'driver' ও status = 'active' নিশ্চিত করা
+  if (status === 'approved' && drv) {
+    const uid = drv.user_id || drv.id;
+    await db.from('profiles').update({ role: 'driver', status: 'active' }).eq('id', uid);
+  }
+
+  const label = status === 'approved' ? 'অনুমোদিত (Approved) — Online বাটন আনলক হয়েছে!' : status;
+  showToast(`ড্রাইভার স্ট্যাটাস ${label}`);
+  loadDrivers();
+}
+
+async function toggleDriverVerified(driverId) {
+  const drv = allDrivers.find((d) => String(d.id) === String(driverId));
+  if (!drv) return;
+  const nextVal = !Boolean(drv.is_verified);
+
+  const { error } = await db
+    .from('drivers')
+    .update({ is_verified: nextVal, updated_at: new Date().toISOString() })
+    .eq('id', driverId);
+
+  if (error) return showToast('Verified আপডেট ব্যর্থ: ' + error.message);
+  showToast(nextVal ? 'রাইডারকে Verified ব্যাজ দেওয়া হয়েছে!' : 'Verified ব্যাজ সরানো হয়েছে');
   loadDrivers();
 }
 
@@ -1061,7 +1120,6 @@ async function updateFreeRides(driverId, current) {
   showToast('ফ্রি রাইড আপডেট হয়েছে');
   loadDrivers();
 }
-
 // ============================================================
 // 6. BKASH WEEKLY PASS VERIFICATION (RPC + SUBSCRIPTION ON/OFF)
 // ============================================================
