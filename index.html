@@ -251,12 +251,13 @@
               <div class="card-top wrap-gap">
                 <h3>ড্রাইভার ম্যানেজমেন্ট (KYC &amp; Fleet)</h3>
                 <div class="filter-controls">
-                  <input type="text" id="driver-search" class="sa-input" placeholder="নাম, ফোন বা গাড়ির নম্বর..." oninput="renderDriversTable()" />
+                  <input type="text" id="driver-search" class="sa-input" placeholder="নাম, ফোন, এলাকা বা গাড়ির নম্বর..." oninput="renderDriversTable()" />
                   <select id="driver-filter" class="sa-select" onchange="renderDriversTable()">
                     <option value="all">সকল ড্রাইভার</option>
+                    <option value="pending">⏳ নতুন আবেদন (Pending)</option>
+                    <option value="approved">✅ Approved</option>
+                    <option value="rejected">❌ Rejected</option>
                     <option value="online">অনলাইন ড্রাইভার</option>
-                    <option value="approved">Approved</option>
-                    <option value="pending">Pending</option>
                     <option value="suspended">Suspended</option>
                     <option value="expired">Expired Pass</option>
                   </select>
@@ -266,7 +267,8 @@
                 <table class="sa-table">
                   <thead>
                     <tr>
-                      <th>ড্রাইভার ও ফোন</th>
+                      <th>ড্রাইভার ও নীতিমালা</th>
+                      <th>এলাকা ও ডকুমেন্ট</th>
                       <th>গাড়ির তথ্য</th>
                       <th>পারফরম্যান্স</th>
                       <th>ফ্রি রাইড</th>
