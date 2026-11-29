@@ -3,7 +3,7 @@
 // ============================================================
 const SUPABASE_URL = 'https://bgtauxcgptxddbtbaxmx.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_IZXzzBSjZzbFrqxnhhus9g_9myHECV8';
-const MKT_SHEET_API_URL = 'https://script.google.com/macros/s/AKfycby-wm_meqFEtlKKXTzTKfTTzdUyPq6csrgSkBpld1SuGJmbDX4ByOYb0_1styQWRJtwEQ/exec';
+const MKT_SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbyWFIylc-SpJ3ZQqu5BOlmqGA5six6iV7jCcn_ctf97vcvv4X33M6fsSuBxaanpAzLyiw/exec';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const sb = db;
 
