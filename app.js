@@ -2099,6 +2099,14 @@ document.addEventListener('click', (e) => {
     if (ride && ride.pickup_lat && ride.pickup_lng && fleetMap) {
       fleetMap.setView([Number(ride.pickup_lat), Number(ride.pickup_lng)], 16);
     }
+  } else if (action === 'approve-driver') {
+    setDriverStatus(id, 'approved');
+  } else if (action === 'reject-driver') {
+    setDriverStatus(id, 'rejected');
+  } else if (action === 'suspend-driver') {
+    setDriverStatus(id, 'suspended');
+  } else if (action === 'toggle-verified') {
+    toggleDriverVerified(id);
   } else if (action === 'toggle-driver-status') {
     const drv = allDrivers.find((d) => String(d.id) === String(id));
     if (!drv) return;
