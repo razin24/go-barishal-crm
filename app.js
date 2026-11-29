@@ -125,45 +125,50 @@ function showTableLoader(tbodyId, colSpan, label = 'ডাটা লোড হ�
 }
 
 // ============================================================
-// 1. AUTHENTICATION, 5-MIN LOCKDOWN & ADMIN ROLE GUARD
+// 1. AUTHENTICATION, SERVER + CLIENT 5-MIN LOCKDOWN & ADMIN ROLE GUARD
 // ============================================================
-function enforceLoginLockUI() {
-  const lockUntil = Number(localStorage.getItem('gb_login_lock_until') || 0);
+function startLockCountdown(lockUntilMs) {
   const errBox = document.getElementById('login-error');
   const btn = document.getElementById('login-btn');
   const emailInput = document.getElementById('login-email');
   const passInput = document.getElementById('login-password');
 
-  if (!btn || !errBox) return false;
+  if (!btn || !errBox) return;
 
+  localStorage.setItem('gb_login_lock_until', String(lockUntilMs));
+  btn.disabled = true;
+  if (emailInput) emailInput.disabled = true;
+  if (passInput) passInput.disabled = true;
+  errBox.classList.remove('hidden');
+
+  if (lockCountdownTimer) clearInterval(lockCountdownTimer);
+  const updateTimer = () => {
+    const rem = lockUntilMs - Date.now();
+    if (rem <= 0) {
+      clearInterval(lockCountdownTimer);
+      localStorage.removeItem('gb_login_lock_until');
+      localStorage.removeItem('gb_failed_attempts');
+      btn.disabled = false;
+      btn.textContent = 'সাইন ইন করুন';
+      if (emailInput) emailInput.disabled = false;
+      if (passInput) passInput.disabled = false;
+      errBox.classList.add('hidden');
+      return;
+    }
+    const mins = String(Math.floor(rem / 60000)).padStart(2, '0');
+    const secs = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
+    btn.textContent = `লক করা আছে (${mins}:${secs})`;
+    errBox.textContent = `পরপর ৩ বার ভুল পাসওয়ার্ড দেওয়ায় ৫ মিনিটের জন্য লগইন বন্ধ করা হয়েছে। অপেক্ষা করুন: ${mins}:${secs}`;
+  };
+
+  updateTimer();
+  lockCountdownTimer = setInterval(updateTimer, 1000);
+}
+
+function enforceLoginLockUI() {
+  const lockUntil = Number(localStorage.getItem('gb_login_lock_until') || 0);
   if (Date.now() < lockUntil) {
-    btn.disabled = true;
-    if (emailInput) emailInput.disabled = true;
-    if (passInput) passInput.disabled = true;
-    errBox.classList.remove('hidden');
-
-    if (lockCountdownTimer) clearInterval(lockCountdownTimer);
-    const updateTimer = () => {
-      const rem = Number(localStorage.getItem('gb_login_lock_until') || 0) - Date.now();
-      if (rem <= 0) {
-        clearInterval(lockCountdownTimer);
-        localStorage.removeItem('gb_login_lock_until');
-        localStorage.removeItem('gb_failed_attempts');
-        btn.disabled = false;
-        btn.textContent = 'সাইন ইন করুন';
-        if (emailInput) emailInput.disabled = false;
-        if (passInput) passInput.disabled = false;
-        errBox.classList.add('hidden');
-        return;
-      }
-      const mins = String(Math.floor(rem / 60000)).padStart(2, '0');
-      const secs = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
-      btn.textContent = `লক করা আছে (${mins}:${secs})`;
-      errBox.textContent = `পরপর ৩ বার ভুল পাসওয়ার্ড দেওয়ায় ৫ মিনিটের জন্য লগইন বন্ধ করা হয়েছে। অপেক্ষা করুন: ${mins}:${secs}`;
-    };
-
-    updateTimer();
-    lockCountdownTimer = setInterval(updateTimer, 1000);
+    startLockCountdown(lockUntil);
     return true;
   }
   return false;
@@ -386,29 +391,55 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   btn.disabled = true;
   btn.textContent = 'যাচাই করা হচ্ছে...';
 
+  // ১. সার্ভার-সাইড লকডাউন যাচাই (অন্য ব্রাউজার বা ইনকগনিটো থেকেও ব্লক করবে)
+  const { data: lockCheck } = await db.rpc('check_or_record_login_attempt', {
+    p_email: email,
+    p_action: 'check'
+  });
+
+  if (lockCheck && lockCheck.locked) {
+    if (window.turnstile) turnstile.reset();
+    const unlockAt = Date.now() + (Number(lockCheck.seconds_left) || 300) * 1000;
+    startLockCountdown(unlockAt);
+    return;
+  }
+
+  // ২. Supabase Auth পাসওয়ার্ড যাচাই
   const { data, error } = await db.auth.signInWithPassword({ email, password });
 
   if (window.turnstile) turnstile.reset();
-  btn.disabled = false;
-  btn.textContent = 'সাইন ইন করুন';
 
   if (error) {
-    const attempts = Number(localStorage.getItem('gb_failed_attempts') || 0) + 1;
-    localStorage.setItem('gb_failed_attempts', attempts);
+    const { data: failRes } = await db.rpc('check_or_record_login_attempt', {
+      p_email: email,
+      p_action: 'fail'
+    });
 
-    if (attempts >= 3) {
-      localStorage.setItem('gb_login_lock_until', Date.now() + 5 * 60 * 1000);
-      localStorage.setItem('gb_failed_attempts', '0');
-      enforceLoginLockUI();
+    if (failRes && failRes.locked) {
+      const unlockAt = Date.now() + (Number(failRes.seconds_left) || 300) * 1000;
+      startLockCountdown(unlockAt);
     } else {
-      errBox.textContent = `ভুল ইমেইল বা পাসওয়ার্ড! সতর্কতা: ${attempts}/3 বার ভুল হয়েছে (৩ বার হলে ৫ মিনিট লক হবে)।`;
-      errBox.classList.remove('hidden');
+      const attempts = failRes?.failed_count || (Number(localStorage.getItem('gb_failed_attempts') || 0) + 1);
+      localStorage.setItem('gb_failed_attempts', String(attempts));
+      btn.disabled = false;
+      btn.textContent = 'সাইন ইন করুন';
+
+      if (attempts >= 3) {
+        startLockCountdown(Date.now() + 5 * 60 * 1000);
+      } else {
+        errBox.textContent = `ভুল ইমেইল বা পাসওয়ার্ড! সতর্কতা: ${attempts}/3 বার ভুল হয়েছে (৩ বার হলে ৫ মিনিট লক হবে)।`;
+        errBox.classList.remove('hidden');
+      }
     }
     return;
   }
 
+  // ৩. সফল লগইনে সার্ভার ও লোকাল কাউন্টার রিসেট
+  await db.rpc('check_or_record_login_attempt', { p_email: email, p_action: 'reset' });
   localStorage.removeItem('gb_failed_attempts');
   localStorage.removeItem('gb_login_lock_until');
+  btn.disabled = false;
+  btn.textContent = 'সাইন ইন করুন';
 
   showGbLoader('অ্যাডমিন প্যানেল লোড হচ্ছে...');
   try {
@@ -426,7 +457,7 @@ async function verifyAdminSession(userId) {
     .eq('id', userId)
     .single();
 
- if (error || !profile || !['admin', 'super_admin'].includes(profile.role)) {
+  if (error || !profile || !['admin', 'super_admin'].includes(profile.role)) {
     await db.auth.signOut();
     errBox.textContent = 'Access Denied: Admin privileges required';
     errBox.classList.remove('hidden');
@@ -449,7 +480,6 @@ async function verifyAdminSession(userId) {
   await cacheProfiles();
   await loadDashboard();
 }
-
 // ============================================================
 // 2. NAVIGATION & TAB ROUTING
 // ============================================================
