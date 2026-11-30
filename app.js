@@ -1531,9 +1531,7 @@ async function submitNewPassword() {
     document.getElementById('reset-new-pass').value = p_new_password;
   }
 
-  const userName = (document.getElementById('reset-user-name')?.textContent || 'যাত্রী').trim();
-  const userPhone = (document.getElementById('reset-phone-input')?.value || '').trim();
-  const userRole = (document.getElementById('reset-user-role')?.textContent || '').trim().toLowerCase();
+  const userName = (document.getElementById('reset-user-name')?.textContent || 'User').trim();
   const submitBtn = document.getElementById('reset-submit-btn');
   const noteEl = document.getElementById('reset-confirm-note');
   const noteTextEl = document.getElementById('reset-confirm-text');
@@ -1555,41 +1553,40 @@ async function submitNewPassword() {
       p_new_password
     });
 
-    if (error || (data && data.success === false)) {
-      return showToast('পাসওয়ার্ড আপডেট ব্যর্থ: ' + (error?.message || data?.message));
+    if (error || !data || data.success === false) {
+      if (noteEl) noteEl.classList.add('hidden');
+      if (shareBox) shareBox.classList.add('hidden');
+      return showToast('পাসওয়ার্ড আপডেট ব্যর্থ: ' + (error?.message || data?.message || 'Unknown error'));
     }
 
-    if (userRole === 'passenger') {
-      const { error: flagError } = await db
-        .from('profiles')
-        .update({ must_change_password: true })
-        .eq('id', p_user_id);
+    const syncedPhone = data.phone || (document.getElementById('reset-phone-input')?.value || '').trim();
+    const syncedEmail = data.email || `${syncedPhone}@gobarishal.app`;
 
-      if (flagError) {
-        return showToast('পাসওয়ার্ড সেট হয়েছে, কিন্তু must_change_password আপডেট ব্যর্থ: ' + flagError.message);
-      }
-
-      const confirmMsg = 'Temporary password set. The passenger will be prompted to create their own new password immediately upon next login.';
-      if (noteTextEl) noteTextEl.textContent = confirmMsg;
-      if (issuedPassEl) issuedPassEl.textContent = p_new_password;
-
-      lastResetShareMessage =
-        `Go Barishal: Assalamu Alaikum ${userName}, আপনার অ্যাকাউন্টের পাসওয়ার্ড রিসেট করা হয়েছে। Registered Mobile: ${userPhone || 'N/A'} | Temporary Password: ${p_new_password}। নিরাপত্তার জন্য লগইন করার পর নতুন পাসওয়ার্ড সেট করুন। সহায়তা: 09638306861 – Go Barishal Support`;
-
-      const waDigits = formatBdWhatsAppNumber(userPhone);
-      if (waBtn) {
-        waBtn.href = waDigits
-          ? `https://wa.me/${waDigits}?text=${encodeURIComponent(lastResetShareMessage)}`
-          : `https://wa.me/?text=${encodeURIComponent(lastResetShareMessage)}`;
-      }
-
-      if (shareBox) shareBox.classList.remove('hidden');
-      if (noteEl) noteEl.classList.remove('hidden');
-      showToast('অস্থায়ী পাসওয়ার্ড সেট হয়েছে! এখন WhatsApp বা Copy ব্যবহার করতে পারেন।');
-    } else {
-      showToast('পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!');
-      closeResetModal();
+    // মডাল UI-তে সিঙ্ক হওয়া ফোন ও ইমেইল দেখানো
+    if (document.getElementById('reset-phone-input')) {
+      document.getElementById('reset-phone-input').value = syncedPhone;
     }
+    if (document.getElementById('reset-user-email')) {
+      document.getElementById('reset-user-email').textContent = syncedEmail;
+    }
+
+    const confirmMsg = `Temporary password set for ${syncedPhone}. The user will be prompted to create a new password immediately upon next login.`;
+    if (noteTextEl) noteTextEl.textContent = confirmMsg;
+    if (issuedPassEl) issuedPassEl.textContent = `${syncedPhone} | ${p_new_password}`;
+
+    lastResetShareMessage =
+      `Go Barishal: Assalamu Alaikum ${userName}, আপনার অ্যাকাউন্টের পাসওয়ার্ড রিসেট করা হয়েছে। Login Mobile: ${syncedPhone} | Temporary Password: ${p_new_password}। নিরাপত্তার জন্য লগইন করার পর নতুন পাসওয়ার্ড সেট করুন। সহায়তা: 09638306861 – Go Barishal Support`;
+
+    const waDigits = formatBdWhatsAppNumber(syncedPhone);
+    if (waBtn) {
+      waBtn.href = waDigits
+        ? `https://wa.me/${waDigits}?text=${encodeURIComponent(lastResetShareMessage)}`
+        : `https://wa.me/?text=${encodeURIComponent(lastResetShareMessage)}`;
+    }
+
+    if (shareBox) shareBox.classList.remove('hidden');
+    if (noteEl) noteEl.classList.remove('hidden');
+    showToast(`সফল! ${syncedPhone} এর জন্য অস্থায়ী পাসওয়ার্ড সেট হয়েছে।`);
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
