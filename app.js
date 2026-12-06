@@ -1029,63 +1029,57 @@ function renderDriversTable() {
     const rawEmail = (d.contact_email || prof.contact_email || '').trim();
     const safeEmail = escapeHTML(rawEmail);
 
-    const emailBadgeHtml = rawEmail
-      ? `<div style="margin-top:3px;font-size:11.5px;">✉ <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10.5px;" data-action="copy-text" data-val="${safeEmail}">Copy</button></div>`
-      : `<div class="text-skipped" style="margin-top:2px;">ইমেইল যুক্ত নেই</div>`;
+    const emailCompact = rawEmail
+      ? `• <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:0 5px;font-size:10px;" data-action="copy-text" data-val="${safeEmail}">Copy</button>`
+      : '';
 
-    const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : '<span class="text-skipped">এলাকা দেওয়া হয়নি</span>';
-    const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : '<span class="text-skipped">Skipped</span>';
-    const safeLicense = d.license_number && d.license_number.trim() ? escapeHTML(d.license_number) : '<span class="text-skipped">Skipped</span>';
+    const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : 'এলাকা নেই';
+    const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : 'Skipped';
+    const safeLicense = d.license_number && d.license_number.trim() ? escapeHTML(d.license_number) : 'Skipped';
     const safeVehicleType = escapeHTML((d.vehicle_type || 'bike').toUpperCase());
-    const safeVehicleModel = escapeHTML(d.vehicle_model || '');
-    const safeVehicleNumber = d.vehicle_number && d.vehicle_number.trim()
-      ? escapeHTML(d.vehicle_number)
-      : '<span class="text-skipped">Skipped / দেওয়া হয়নি</span>';
+    const safeVehicleNumber = d.vehicle_number && d.vehicle_number.trim() ? escapeHTML(d.vehicle_number) : 'No Plate';
 
     const st = d.status || 'pending';
     const safeStatus = escapeHTML(st);
     const statusCls = st === 'approved' ? 'sb-green' : (st === 'rejected' || st === 'suspended' ? 'sb-red' : 'sb-amber');
     const rowCls = st === 'pending' ? 'row-pending-highlight' : '';
 
-    const verifiedBadge = d.is_verified
-      ? '<span class="status-badge sb-green" style="margin-left:4px;">✔ Verified</span>'
-      : '';
-
-    const termsBadge = d.terms_accepted
-      ? '<span class="status-badge sb-blue" style="margin-top:4px;">✓ নীতিমালা সম্মত</span>'
-      : '<span class="text-skipped" style="display:block;margin-top:3px;">নীতিমালা অসম্মত</span>';
+    const verifiedBadge = d.is_verified ? '<span title="Verified Rider" style="color:#15803D;font-weight:700;">✔</span>' : '';
+    const termsText = d.terms_accepted ? '✓ সম্মত' : 'অসম্মত';
 
     return `
       <tr class="${rowCls}">
         <td>
-          <strong>${safeName}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span>${verifiedBadge}<br/>
-          <span class="muted-text">${safePhone}</span>
-          ${emailBadgeHtml}
-          ${termsBadge}
+          <strong>${safeName}</strong> ${verifiedBadge} <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span>
+          <div class="muted-text" style="font-size:11.5px;">${safePhone} ${emailCompact} • ${termsText}</div>
         </td>
         <td>
-          <strong>${safeArea}</strong><br/>
-          <span class="muted-text" style="font-size:11.5px;">NID: ${safeNid}</span><br/>
-          <span class="muted-text" style="font-size:11.5px;">License: ${safeLicense}</span>
+          <strong>${safeArea}</strong>
+          <div class="muted-text" style="font-size:11px;">NID: ${safeNid} • Lic: ${safeLicense}</div>
         </td>
-        <td><span class="status-badge sb-blue">${safeVehicleType}</span><br/>${safeVehicleModel ? safeVehicleModel + ' • ' : ''}${safeVehicleNumber}</td>
-        <td>Rating: ${Number(d.rating_avg || 0).toFixed(1)} (${Number(d.rating_count) || 0})<br/><span class="muted-text">${Number(d.total_rides) || 0} রাইড • ৳${Number(d.total_earnings) || 0}</span></td>
+        <td><span class="status-badge sb-blue">${safeVehicleType}</span> <span style="font-size:12px;">${safeVehicleNumber}</span></td>
+        <td><strong>★ ${Number(d.rating_avg || 0).toFixed(1)}</strong> <span class="muted-text">(${Number(d.total_rides) || 0} রাইড • ৳${Number(d.total_earnings) || 0})</span></td>
         <td><strong>${Number(d.free_rides_left ?? 0)}</strong></td>
         <td><span class="status-badge ${validPass ? 'sb-green' : 'sb-red'}">${validPass ? escapeHTML(exp.toLocaleDateString()) : 'Expired'}</span></td>
         <td><span class="status-badge ${statusCls}">${safeStatus}</span></td>
-        <td>
-          <div class="btn-row">
-            ${st !== 'approved' ? `<button class="btn btn-sm btn-success" data-action="approve-driver" data-id="${safeDriverId}">Approve</button>` : ''}
-            ${st !== 'rejected' && st !== 'approved' ? `<button class="btn btn-sm btn-danger" data-action="reject-driver" data-id="${safeDriverId}">Reject</button>` : ''}
-            ${st === 'approved' ? `<button class="btn btn-sm btn-danger" data-action="suspend-driver" data-id="${safeDriverId}">Suspend</button>` : ''}
-            <button class="btn btn-sm ${d.is_verified ? 'btn-verified-on' : 'btn-verified-off'}" data-action="toggle-verified" data-id="${safeDriverId}">
-              ${d.is_verified ? '✔ Verified' : 'Mark Verified'}
-            </button>
-            <button class="btn btn-sm btn-royal" data-action="open-earning-sheet" data-id="${safeDriverId}">Earning Sheet</button>
-            <button class="btn btn-sm btn-white" data-action="track-driver" data-id="${safeDriverId}">Map</button>
-            <button class="btn btn-sm btn-royal" data-action="grant-pass" data-id="${safeDriverId}">+7 Days</button>
-            <button class="btn btn-sm btn-white" data-action="free-rides" data-id="${safeDriverId}">Free Rides</button>
-            <button class="btn btn-sm btn-white" data-action="reset-driver-pass" data-id="${safeDriverId}">Reset Pass</button>
+        <td style="text-align:right;">
+          <div class="action-dropdown" tabindex="0">
+            <button type="button" class="action-trigger-btn">⋮ ▾</button>
+            <div class="action-dropdown-menu">
+              ${st !== 'approved' ? `<button type="button" class="action-menu-item is-success" data-action="approve-driver" data-id="${safeDriverId}">✅ Approve Rider</button>` : ''}
+              ${st !== 'rejected' && st !== 'approved' ? `<button type="button" class="action-menu-item is-danger" data-action="reject-driver" data-id="${safeDriverId}">✖ Reject Rider</button>` : ''}
+              ${st === 'approved' ? `<button type="button" class="action-menu-item is-danger" data-action="suspend-driver" data-id="${safeDriverId}">⛔ Suspend Rider</button>` : ''}
+              <button type="button" class="action-menu-item" data-action="toggle-verified" data-id="${safeDriverId}">
+                ${d.is_verified ? '✔ Remove Verified' : '🏅 Mark Verified'}
+              </button>
+              <div class="action-menu-divider"></div>
+              <button type="button" class="action-menu-item" data-action="open-earning-sheet" data-id="${safeDriverId}">📊 Earning Sheet</button>
+              <button type="button" class="action-menu-item" data-action="track-driver" data-id="${safeDriverId}">📍 Track on Map</button>
+              <button type="button" class="action-menu-item" data-action="grant-pass" data-id="${safeDriverId}">🎟️ Grant +7 Days Pass</button>
+              <button type="button" class="action-menu-item" data-action="free-rides" data-id="${safeDriverId}">🎁 Edit Free Rides</button>
+              <div class="action-menu-divider"></div>
+              <button type="button" class="action-menu-item" data-action="reset-driver-pass" data-id="${safeDriverId}">🔑 Reset Password</button>
+            </div>
           </div>
         </td>
       </tr>
