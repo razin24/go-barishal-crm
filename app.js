@@ -1458,6 +1458,7 @@ async function saveSystemControls() {
     const pilotEndRaw = document.getElementById('ctrl-pilot-end')?.value;
 
     const payload = {
+      id: 1,
       emergency_mode: document.getElementById('ctrl-emergency-mode').checked,
       emergency_message: document.getElementById('ctrl-emergency-msg').value.trim() || 'সিস্টেম জরুরি রক্ষণাবেক্ষণের জন্য সাময়িক বন্ধ আছে।',
       passenger_maintenance: document.getElementById('ctrl-passenger-maint').checked,
@@ -1471,12 +1472,12 @@ async function saveSystemControls() {
       updated_at: new Date().toISOString()
     };
 
-    const { error } = await db.from('system_controls').update(payload).eq('id', 1);
+    const { error } = await db.from('system_controls').upsert(payload, { onConflict: 'id' });
     if (error) {
       return showToast('System Control সেভ ব্যর্থ: ' + error.message);
     }
 
-    await db.from('public_settings').update({ weekly_pass_price: payload.weekly_pass_fee }).eq('id', 1);
+    await db.from('public_settings').upsert({ id: 1, weekly_pass_price: payload.weekly_pass_fee }, { onConflict: 'id' });
     showToast('✅ System Controls সেভ হয়েছে এবং Audit Log-এ রেকর্ড করা হয়েছে!');
   } finally {
     if (btn) {
