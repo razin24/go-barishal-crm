@@ -1029,9 +1029,9 @@ function renderDriversTable() {
     const rawEmail = (d.contact_email || prof.contact_email || '').trim();
     const safeEmail = escapeHTML(rawEmail);
 
-   const emailCompact = rawEmail
-      ? `<div style="margin-top:2px;font-size:11px;">✉ <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:0 5px;font-size:10px;" data-action="copy-text" data-val="${safeEmail}">Copy</button></div>`
-      : `<div class="text-skipped" style="margin-top:2px;font-size:11px;">✉ ইমেইল যুক্ত নেই</div>`;
+    const emailCompact = rawEmail
+      ? `<div style="margin-top:3px;font-size:11.5px;">✉ <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10px;" data-action="copy-text" data-val="${safeEmail}">Copy</button> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10px;" data-action="edit-driver-email" data-id="${safeDriverId}">Edit</button></div>`
+      : `<div style="margin-top:3px;font-size:11.5px;"><span class="text-skipped">✉ ইমেইল যুক্ত নেই</span> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10px;" data-action="edit-driver-email" data-id="${safeDriverId}">+ Add Email</button></div>`;
 
     const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : 'এলাকা নেই';
     const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : 'Skipped';
@@ -1051,7 +1051,8 @@ function renderDriversTable() {
       <tr class="${rowCls}">
         <td>
           <strong>${safeName}</strong> ${verifiedBadge} <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span>
-          <div class="muted-text" style="font-size:11.5px;">${safePhone} ${emailCompact} • ${termsText}</div>
+          <div class="muted-text" style="font-size:11.5px;">${safePhone} • ${termsText}</div>
+          ${emailCompact}
         </td>
         <td>
           <strong>${safeArea}</strong>
@@ -1079,6 +1080,29 @@ function renderDriversTable() {
       </tr>
     `;
   }).join('') || '<tr><td colspan="8">কোনো ড্রাইভার পাওয়া যায়নি।</td></tr>';
+}
+
+async function editDriverContactEmail(driverId) {
+  const drv = allDrivers.find((d) => String(d.id) === String(driverId));
+  if (!drv) return;
+  const uid = drv.user_id || drv.id;
+  const prof = allProfilesMap[uid] || {};
+  const current = (drv.contact_email || prof.contact_email || '').trim();
+
+  const newEmail = prompt('রাইডারের Contact Email (Gmail) লিখুন:', current);
+  if (newEmail === null) return;
+  const trimmed = newEmail.trim();
+
+  const [dRes, pRes] = await Promise.all([
+    db.from('drivers').update({ contact_email: trimmed || null }).eq('id', drv.id),
+    db.from('profiles').update({ contact_email: trimmed || null }).eq('id', uid)
+  ]);
+
+  if (dRes.error && pRes.error) {
+    return showToast('❌ ইমেইল সেভ ব্যর্থ: ' + (dRes.error?.message || pRes.error?.message));
+  }
+  showToast('✅ রাইডারের ইমেইল আপডেট হয়েছে!');
+  loadDrivers();
 }
 async function setDriverStatus(driverId, status) {
   const drv = allDrivers.find((d) => String(d.id) === String(driverId));
