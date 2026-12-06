@@ -1063,30 +1063,23 @@ function renderDriversTable() {
         <td><span class="status-badge ${validPass ? 'sb-green' : 'sb-red'}">${validPass ? escapeHTML(exp.toLocaleDateString()) : 'Expired'}</span></td>
         <td><span class="status-badge ${statusCls}">${safeStatus}</span></td>
         <td style="text-align:right;">
-          <div class="action-dropdown" tabindex="0">
-            <button type="button" class="action-trigger-btn">⋮ ▾</button>
-            <div class="action-dropdown-menu">
-              ${st !== 'approved' ? `<button type="button" class="action-menu-item is-success" data-action="approve-driver" data-id="${safeDriverId}">✅ Approve Rider</button>` : ''}
-              ${st !== 'rejected' && st !== 'approved' ? `<button type="button" class="action-menu-item is-danger" data-action="reject-driver" data-id="${safeDriverId}">✖ Reject Rider</button>` : ''}
-              ${st === 'approved' ? `<button type="button" class="action-menu-item is-danger" data-action="suspend-driver" data-id="${safeDriverId}">⛔ Suspend Rider</button>` : ''}
-              <button type="button" class="action-menu-item" data-action="toggle-verified" data-id="${safeDriverId}">
-                ${d.is_verified ? '✔ Remove Verified' : '🏅 Mark Verified'}
-              </button>
-              <div class="action-menu-divider"></div>
-              <button type="button" class="action-menu-item" data-action="open-earning-sheet" data-id="${safeDriverId}">📊 Earning Sheet</button>
-              <button type="button" class="action-menu-item" data-action="track-driver" data-id="${safeDriverId}">📍 Track on Map</button>
-              <button type="button" class="action-menu-item" data-action="grant-pass" data-id="${safeDriverId}">🎟️ Grant +7 Days Pass</button>
-              <button type="button" class="action-menu-item" data-action="free-rides" data-id="${safeDriverId}">🎁 Edit Free Rides</button>
-              <div class="action-menu-divider"></div>
-              <button type="button" class="action-menu-item" data-action="reset-driver-pass" data-id="${safeDriverId}">🔑 Reset Password</button>
-            </div>
-          </div>
+          <select class="sa-select" data-driver-action-select data-id="${safeDriverId}" style="min-width:155px;padding:6px 10px;font-size:12.5px;font-weight:600;cursor:pointer;">
+            <option value="">Select Action...</option>
+            ${st !== 'approved' ? '<option value="approve-driver">✅ Approve Rider</option>' : ''}
+            ${st !== 'rejected' && st !== 'approved' ? '<option value="reject-driver">✖ Reject Rider</option>' : ''}
+            ${st === 'approved' ? '<option value="suspend-driver">⛔ Suspend Rider</option>' : ''}
+            <option value="toggle-verified">${d.is_verified ? '✔ Remove Verified' : '🏅 Mark Verified'}</option>
+            <option value="open-earning-sheet">📊 Earning Sheet</option>
+            <option value="track-driver">📍 Track on Map</option>
+            <option value="grant-pass">🎟️ Grant +7 Days Pass</option>
+            <option value="free-rides">🎁 Edit Free Rides</option>
+            <option value="reset-driver-pass">🔑 Reset Password</option>
+          </select>
         </td>
       </tr>
     `;
   }).join('') || '<tr><td colspan="8">কোনো ড্রাইভার পাওয়া যায়নি।</td></tr>';
 }
-
 async function setDriverStatus(driverId, status) {
   const drv = allDrivers.find((d) => String(d.id) === String(driverId));
   const { error } = await db
@@ -2522,6 +2515,35 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  const drvSelect = e.target.closest('select[data-driver-action-select]');
+  if (drvSelect) {
+    const action = drvSelect.value;
+    const id = drvSelect.dataset.id || '';
+    drvSelect.value = '';
+
+    if (action === 'approve-driver') setDriverStatus(id, 'approved');
+    else if (action === 'reject-driver') setDriverStatus(id, 'rejected');
+    else if (action === 'suspend-driver') setDriverStatus(id, 'suspended');
+    else if (action === 'toggle-verified') toggleDriverVerified(id);
+    else if (action === 'open-earning-sheet') openRiderEarningModal(id);
+    else if (action === 'track-driver') trackDriverOnMap(id);
+    else if (action === 'grant-pass') {
+      const drv = allDrivers.find((d) => String(d.id) === String(id));
+      if (drv) grantWeeklyPass(drv.id, drv.package_expires_at || '');
+    } else if (action === 'free-rides') {
+      const drv = allDrivers.find((d) => String(d.id) === String(id));
+      if (drv) updateFreeRides(drv.id, Number(drv.free_rides_left ?? 0));
+    } else if (action === 'reset-driver-pass') {
+      const drv = allDrivers.find((d) => String(d.id) === String(id));
+      if (drv) {
+        const uid = drv.user_id || drv.id;
+        const prof = allProfilesMap[uid] || {};
+        openResetModalForUser(uid, prof.full_name || 'Rider', 'driver', prof.phone || '');
+      }
+    }
+    return;
+  }
+
   const input = e.target.closest('input[data-toggle-type]');
   if (!input) return;
 
