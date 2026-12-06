@@ -531,8 +531,121 @@
             </div>
           </section>
 
-         <!-- TAB 8: SETTINGS -->
+        <!-- TAB 8: SETTINGS -->
           <section id="tab-settings" class="tab-view">
+            <!-- SYSTEM CONTROL, EMERGENCY, PILOT MODE & CSV BACKUP -->
+            <div class="sa-card" style="margin-bottom: 16px; border-left: 4px solid #B91C1C;">
+              <div class="card-top wrap-gap">
+                <div>
+                  <h3>System Control &amp; Emergency Switchboard</h3>
+                  <span class="muted-text">জরুরি কন্ট্রোল, অ্যাপ মেইনটেন্যান্স, ৩০-দিনের পাইলট মোড ও CSV ব্যাকআপ (Audit Logged)</span>
+                </div>
+                <span class="status-badge sb-red" id="sys-control-sync-badge">Live Sync</span>
+              </div>
+
+              <form id="system-controls-form">
+                <div class="grid-2-col" style="margin-bottom: 14px;">
+                  <!-- বাম কলাম: Emergency & App Maintenance Switches -->
+                  <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#FEF2F2; border:1px solid #FECACA; border-radius:8px;">
+                      <div>
+                        <strong style="color:#991B1B;">🚨 Emergency Mode (Master Kill-Switch)</strong>
+                        <div class="muted-text">চালু করলে পুরো সিস্টেম জরুরি মোডে চলে যাবে</div>
+                      </div>
+                      <label class="switch-toggle">
+                        <input type="checkbox" id="ctrl-emergency-mode" />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:0;">
+                      <label>জরুরি বার্তা (Emergency Notice)</label>
+                      <input type="text" id="ctrl-emergency-msg" class="sa-input" placeholder="সিস্টেম জরুরি রক্ষণাবেক্ষণের জন্য সাময়িক বন্ধ আছে।" />
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px;">
+                      <div>
+                        <strong>Passenger App Maintenance</strong>
+                        <div class="muted-text">যাত্রী অ্যাপ সাময়িক বন্ধ/চালু</div>
+                      </div>
+                      <label class="switch-toggle">
+                        <input type="checkbox" id="ctrl-passenger-maint" />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px;">
+                      <div>
+                        <strong>Rider App Maintenance</strong>
+                        <div class="muted-text">রাইডার অ্যাপ সাময়িক বন্ধ/চালু</div>
+                      </div>
+                      <label class="switch-toggle">
+                        <input type="checkbox" id="ctrl-rider-maint" />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:9px 12px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px;">
+                      <div>
+                        <strong style="color:#14532D;">New Ride Requests (Enabled)</strong>
+                        <div class="muted-text">বন্ধ করলে চলমান রাইড শেষ হবে, কিন্তু নতুন রাইড বুক হবে না</div>
+                      </div>
+                      <label class="switch-toggle">
+                        <input type="checkbox" id="ctrl-new-rides" checked />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- ডান কলাম: 30-Day Pilot Mode & Commission Control -->
+                  <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#F3E5F5; border:1px solid #E1BEE7; border-radius:8px;">
+                      <div>
+                        <strong style="color:#4A148C;">🚀 30-Day Pilot Mode (0% Commission)</strong>
+                        <div class="muted-text">পাইলট মোড চালু থাকলে ফ্রি পিরিয়ড নিয়ম কার্যকর থাকবে</div>
+                      </div>
+                      <label class="switch-toggle">
+                        <input type="checkbox" id="ctrl-pilot-mode" checked />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="form-row-2">
+                      <div class="form-group">
+                        <label>Commission (%)</label>
+                        <input type="number" step="0.5" min="0" max="100" id="ctrl-commission-pct" class="sa-input" value="0" />
+                      </div>
+                      <div class="form-group">
+                        <label>Weekly Pass Fee (৳)</label>
+                        <input type="number" min="0" id="ctrl-weekly-fee" class="sa-input" value="150" />
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label>Pilot End Date (পাইলট শেষের তারিখ)</label>
+                      <input type="datetime-local" id="ctrl-pilot-end" class="sa-input" />
+                    </div>
+
+                    <button type="submit" id="save-sys-controls-btn" class="btn btn-royal btn-block">System Controls সেভ ও লগ করুন</button>
+                  </div>
+                </div>
+              </form>
+
+              <!-- One-Click CSV Backup Export -->
+              <div style="padding-top:12px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <strong>📦 One-Click CSV Database Backup</strong>
+                  <div class="muted-text">যেকোনো সময় profiles, drivers ও rides টেবিলের CSV ব্যাকআপ ডাউনলোড করুন</div>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-sm btn-white" data-action="export-csv" data-id="profiles">⬇ Profiles CSV</button>
+                  <button type="button" class="btn btn-sm btn-white" data-action="export-csv" data-id="drivers">⬇ Drivers CSV</button>
+                  <button type="button" class="btn btn-sm btn-white" data-action="export-csv" data-id="rides">⬇ Rides CSV</button>
+                  <button type="button" class="btn btn-sm btn-royal" data-action="export-csv" data-id="all">⬇ Download All (3 CSVs)</button>
+                </div>
+              </div>
+            </div>
+
             <div class="sa-card">
               <div class="card-top"><h3>ভাড়া ও অ্যাপ কনফিগারেশন</h3></div>
               <form id="settings-form">
