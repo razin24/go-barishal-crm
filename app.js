@@ -1029,9 +1029,9 @@ function renderDriversTable() {
     const rawEmail = (d.contact_email || prof.contact_email || '').trim();
     const safeEmail = escapeHTML(rawEmail);
 
-    const emailCompact = rawEmail
-      ? `• <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:0 5px;font-size:10px;" data-action="copy-text" data-val="${safeEmail}">Copy</button>`
-      : '';
+   const emailCompact = rawEmail
+      ? `<div style="margin-top:2px;font-size:11px;">✉ <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:0 5px;font-size:10px;" data-action="copy-text" data-val="${safeEmail}">Copy</button></div>`
+      : `<div class="text-skipped" style="margin-top:2px;font-size:11px;">✉ ইমেইল যুক্ত নেই</div>`;
 
     const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : 'এলাকা নেই';
     const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : 'Skipped';
