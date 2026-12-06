@@ -342,7 +342,7 @@
             </div>
           </section>
 
-        <!-- TAB 6: PASSENGERS & REPORTS -->
+       <!-- TAB 6: PASSENGERS & REPORTS -->
           <section id="tab-passengers" class="tab-view">
             <div class="sa-card">
               <div class="card-top wrap-gap">
@@ -356,11 +356,12 @@
                 <table class="sa-table" style="width:100%;">
                   <thead>
                     <tr>
-                      <th style="width:22%;">নাম</th>
-                      <th style="width:20%;">ফোন নম্বর</th>
-                      <th style="width:16%;">মোট রাইড</th>
-                      <th style="width:16%;">স্ট্যাটাস</th>
-                      <th style="width:26%; text-align:right;">অ্যাকশন</th>
+                      <th style="width:20%;">নাম</th>
+                      <th style="width:16%;">ফোন নম্বর</th>
+                      <th style="width:24%;">Contact Email</th>
+                      <th style="width:12%;">মোট রাইড</th>
+                      <th style="width:12%;">স্ট্যাটাস</th>
+                      <th style="width:16%; text-align:right;">অ্যাকশন</th>
                     </tr>
                   </thead>
                   <tbody id="passengers-tbody"></tbody>
@@ -373,8 +374,8 @@
                       <th>সময়</th>
                       <th>ধরন</th>
                       <th>কারণ ও বিবরণ</th>
-                      <th>Ride ID</th>
-                      <th>Driver ID</th>
+                      <th>Ride / Driver ID</th>
+                      <th>Contact Email ও রিপ্লাই</th>
                     </tr>
                   </thead>
                   <tbody id="reports-tbody"></tbody>
@@ -946,6 +947,41 @@
         </div>
       </div>
     </div>
+    <!-- RIDER WEEKLY / MONTHLY EARNING SHEET MODAL -->
+      <div id="earning-modal" class="modal-backdrop hidden">
+        <div class="modal-card" style="max-width: 480px;">
+          <div class="card-top">
+            <h3>রাইডার আর্নিং শিট জেনারেটর</h3>
+            <button type="button" class="icon-btn" data-action="close-earning-modal">✕</button>
+          </div>
+          <input type="hidden" id="earn-driver-id" />
+          <div class="user-info-card" style="margin-top:0; margin-bottom:12px;">
+            <p><strong>রাইডার:</strong> <span id="earn-driver-name">—</span> (<span id="earn-driver-phone">—</span>)</p>
+            <p style="margin-top:4px;"><strong>Contact Email:</strong> <code id="earn-driver-email">ইমেইল যুক্ত নেই</code></p>
+          </div>
+
+          <div class="form-group">
+            <label>সময়কাল নির্বাচন করুন (Period)</label>
+            <select id="earn-period-select" class="sa-select" onchange="recalculateRiderEarningSheet()">
+              <option value="7">Weekly (গত ৭ দিন)</option>
+              <option value="30">Monthly (গত ৩০ দিন)</option>
+            </select>
+          </div>
+
+          <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:12px; margin-bottom:14px; font-size:13px; line-height:1.8;">
+            <div style="display:flex; justify-content:space-between;"><span>মোট সম্পন্ন ট্রিপ (Completed):</span> <strong id="earn-total-trips">0 টি</strong></div>
+            <div style="display:flex; justify-content:space-between;"><span>মোট ভাড়া (Gross Fare):</span> <strong id="earn-gross-fare">৳0</strong></div>
+            <div style="display:flex; justify-content:space-between; color:#B45309;"><span>উইকলি পাস ফি (Pass Fee):</span> <strong id="earn-pass-fee">- ৳0</strong></div>
+            <hr style="border:none; border-top:1px solid #CBD5E1; margin:6px 0;" />
+            <div style="display:flex; justify-content:space-between; font-size:15px; color:#15803D;"><span>রাইডারের নিট আয় (Net Earnings):</span> <strong id="earn-net-income">৳0</strong></div>
+          </div>
+
+          <div class="btn-row" style="gap:8px;">
+            <button type="button" class="btn btn-white" style="flex:1;" data-action="download-earning-csv">⬇ Earning Sheet CSV ডাউনলোড</button>
+            <a id="earn-gmail-btn" href="#" class="btn btn-royal" style="flex:1;">✉ জিমেইলে আর্নিং শিট পাঠান</a>
+          </div>
+        </div>
+      </div>
   </template>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
