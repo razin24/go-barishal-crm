@@ -210,6 +210,13 @@ function bindWorkspaceForms() {
     });
   }
 
+  const sysCtrlForm = document.getElementById('system-controls-form');
+  if (sysCtrlForm) {
+    sysCtrlForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await saveSystemControls();
+    });
+  }
   // ১. ইমেজ ব্যানার বিজ্ঞাপন ফর্ম
   const bannerForm = document.getElementById('banner-ad-form');
   const annImageInput = document.getElementById('ann-image-url');
@@ -1394,29 +1401,123 @@ async function setPassengerStatus(passengerId, newStatus) {
 }
 
 // ============================================================
-// 9. FARE & APP SETTINGS (Synced with public_settings)
+// 9. FARE, SYSTEM CONTROLS, EMERGENCY & CSV BACKUP
 // ============================================================
 async function loadSettings() {
-  const { data, error } = await db.from('public_settings').select('*').eq('id', 1).single();
-  if (error || !data) return showToast('সেটিংস লোড ব্যর্থ হয়েছে: ' + (error?.message || ''));
+  const [setRes, ctrlRes] = await Promise.all([
+    db.from('public_settings').select('*').eq('id', 1).single(),
+    db.from('system_controls').select('*').eq('id', 1).single()
+  ]);
 
-  document.getElementById('set-bike-base').value = data.bike_base_fare ?? 25;
-  document.getElementById('set-bike-km').value = data.bike_per_km ?? 10;
-  document.getElementById('set-bike-min').value = data.bike_min_fare ?? 30;
+  if (setRes.error || !setRes.data) {
+    showToast('সেটিংস লোড ব্যর্থ হয়েছে: ' + (setRes.error?.message || ''));
+  } else {
+    const data = setRes.data;
+    document.getElementById('set-bike-base').value = data.bike_base_fare ?? 25;
+    document.getElementById('set-bike-km').value = data.bike_per_km ?? 10;
+    document.getElementById('set-bike-min').value = data.bike_min_fare ?? 30;
 
-  document.getElementById('set-cng-base').value = data.cng_base_fare ?? 50;
-  document.getElementById('set-cng-km').value = data.cng_per_km ?? 18;
-  document.getElementById('set-cng-min').value = data.cng_min_fare ?? 60;
+    document.getElementById('set-cng-base').value = data.cng_base_fare ?? 50;
+    document.getElementById('set-cng-km').value = data.cng_per_km ?? 18;
+    document.getElementById('set-cng-min').value = data.cng_min_fare ?? 60;
 
-  document.getElementById('set-car-base').value = data.car_base_fare ?? 120;
-  document.getElementById('set-car-km').value = data.car_per_km ?? 30;
-  document.getElementById('set-car-min').value = data.car_min_fare ?? 150;
+    document.getElementById('set-car-base').value = data.car_base_fare ?? 120;
+    document.getElementById('set-car-km').value = data.car_per_km ?? 30;
+    document.getElementById('set-car-min').value = data.car_min_fare ?? 150;
 
-  document.getElementById('set-weekly-price').value = data.weekly_pass_price ?? 150;
-  document.getElementById('set-bkash-num').value = data.bkash_number || '';
-  document.getElementById('set-support-phone').value = data.support_phone || '09638306861';
+    document.getElementById('set-weekly-price').value = data.weekly_pass_price ?? 150;
+    document.getElementById('set-bkash-num').value = data.bkash_number || '';
+    document.getElementById('set-support-phone').value = data.support_phone || '09638306861';
+  }
+
+  if (!ctrlRes.error && ctrlRes.data) {
+    const c = ctrlRes.data;
+    document.getElementById('ctrl-emergency-mode').checked = Boolean(c.emergency_mode);
+    document.getElementById('ctrl-emergency-msg').value = c.emergency_message || '';
+    document.getElementById('ctrl-passenger-maint').checked = Boolean(c.passenger_maintenance);
+    document.getElementById('ctrl-rider-maint').checked = Boolean(c.rider_maintenance);
+    document.getElementById('ctrl-new-rides').checked = c.new_rides_enabled !== false;
+    document.getElementById('ctrl-pilot-mode').checked = Boolean(c.pilot_mode);
+    document.getElementById('ctrl-commission-pct').value = c.commission_percent ?? 0;
+    document.getElementById('ctrl-weekly-fee').value = c.weekly_pass_fee ?? 150;
+    if (document.getElementById('ctrl-pilot-end')) {
+      document.getElementById('ctrl-pilot-end').value = toLocalDatetimeInput(c.pilot_end_date);
+    }
+  }
 }
 
+async function saveSystemControls() {
+  const btn = document.getElementById('save-sys-controls-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'সেভ হচ্ছে...';
+  }
+
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    const pilotEndRaw = document.getElementById('ctrl-pilot-end')?.value;
+
+    const payload = {
+      emergency_mode: document.getElementById('ctrl-emergency-mode').checked,
+      emergency_message: document.getElementById('ctrl-emergency-msg').value.trim() || 'সিস্টেম জরুরি রক্ষণাবেক্ষণের জন্য সাময়িক বন্ধ আছে।',
+      passenger_maintenance: document.getElementById('ctrl-passenger-maint').checked,
+      rider_maintenance: document.getElementById('ctrl-rider-maint').checked,
+      new_rides_enabled: document.getElementById('ctrl-new-rides').checked,
+      pilot_mode: document.getElementById('ctrl-pilot-mode').checked,
+      commission_percent: parseFloat(document.getElementById('ctrl-commission-pct').value) || 0,
+      weekly_pass_fee: parseFloat(document.getElementById('ctrl-weekly-fee').value) || 150,
+      pilot_end_date: pilotEndRaw ? new Date(pilotEndRaw).toISOString() : null,
+      updated_by: session?.user?.id || null,
+      updated_at: new Date().toISOString()
+    };
+
+    const { error } = await db.from('system_controls').update(payload).eq('id', 1);
+    if (error) {
+      return showToast('System Control সেভ ব্যর্থ: ' + error.message);
+    }
+
+    await db.from('public_settings').update({ weekly_pass_price: payload.weekly_pass_fee }).eq('id', 1);
+    showToast('✅ System Controls সেভ হয়েছে এবং Audit Log-এ রেকর্ড করা হয়েছে!');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'System Controls সেভ ও লগ করুন';
+    }
+  }
+}
+
+async function exportTableToCsv(tableName) {
+  const allowed = ['profiles', 'drivers', 'rides'];
+  if (!allowed.includes(tableName)) return;
+
+  showToast(`${tableName} ব্যাকআপ তৈরি হচ্ছে...`);
+  const { data, error } = await db.from(tableName).select('*');
+  if (error) return showToast(`${tableName} ব্যাকআপ ব্যর্থ: ` + error.message);
+  if (!data || data.length === 0) return showToast(`${tableName} টেবিলে কোনো ডাটা নেই`);
+
+  const headers = Object.keys(data[0]);
+  const csvRows = [
+    headers.join(','),
+    ...data.map((row) =>
+      headers.map((h) => {
+        const val = row[h] === null || row[h] === undefined ? '' : String(row[h]);
+        return `"${val.replace(/"/g, '""')}"`;
+      }).join(',')
+    )
+  ];
+
+  const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateTag = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `go_barishal_${tableName}_${dateTag}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`✅ ${tableName} CSV ডাউনলোড সম্পন্ন!`);
+}
 // ============================================================
 // 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + CRYPTO TEMP PASS + WHATSAPP)
 // ============================================================
@@ -2176,7 +2277,16 @@ document.addEventListener('click', (e) => {
     submitNewPassword();
   } else if (action === 'copy-reset-share') {
     copyResetShareMessage();
+  } else if (action === 'export-csv') {
+    if (id === 'all') {
+      exportTableToCsv('profiles');
+      setTimeout(() => exportTableToCsv('drivers'), 500);
+      setTimeout(() => exportTableToCsv('rides'), 1000);
+    } else {
+      exportTableToCsv(id);
+    }
   }
+});
 });
 
 document.addEventListener('change', (e) => {
