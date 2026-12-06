@@ -26,6 +26,7 @@ let driverMarkersMap = {};
 let allMapDriversCache = [];
 let cachedAnnouncementsMap = {};
 let isMarketingHubOpen = false;
+let currentEarningSnapshot = null;
 
 // ============================================================
 // SECURITY HELPERS: XSS ESCAPING, URL SANITIZATION & AUTH TOKEN
@@ -214,10 +215,9 @@ function bindWorkspaceForms() {
   if (sysCtrlForm) {
     sysCtrlForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await saveSystemControls();
+      await saveSystemControls(false);
     });
 
-    // প্রতিটি সুইচ টগল করার সাথে সাথেই অটো-সেভ হবে
     ['ctrl-emergency-mode', 'ctrl-passenger-maint', 'ctrl-rider-maint', 'ctrl-new-rides', 'ctrl-pilot-mode'].forEach((switchId) => {
       const sw = document.getElementById(switchId);
       if (sw) {
@@ -225,6 +225,7 @@ function bindWorkspaceForms() {
       }
     });
   }
+
   // ১. ইমেজ ব্যানার বিজ্ঞাপন ফর্ম
   const bannerForm = document.getElementById('banner-ad-form');
   const annImageInput = document.getElementById('ann-image-url');
@@ -333,7 +334,7 @@ function bindWorkspaceForms() {
     });
   }
 
-  // ৪. মার্কেটিং খরচ ও ক্যাম্পেইন ফর্ম (Authenticated Google Sheets Request)
+  // ৪. মার্কেটিং খরচ ও ক্যাম্পেইন ফর্ম
   const mktSpendForm = document.getElementById('marketing-spend-form');
   if (mktSpendForm) {
     mktSpendForm.addEventListener('submit', async (e) => {
@@ -406,7 +407,6 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   btn.disabled = true;
   btn.textContent = 'যাচাই করা হচ্ছে...';
 
-  // ১. সার্ভার-সাইড লকডাউন যাচাই (অন্য ব্রাউজার বা ইনকগনিটো থেকেও ব্লক করবে)
   const { data: lockCheck, error: lockError } = await db.rpc('check_or_record_login_attempt', {
     p_email: email,
     p_action: 'check'
@@ -427,7 +427,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     startLockCountdown(unlockAt);
     return;
   }
-  // ২. Supabase Auth পাসওয়ার্ড যাচাই
+
   const { data, error } = await db.auth.signInWithPassword({ email, password });
 
   if (window.turnstile) turnstile.reset();
@@ -457,7 +457,6 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     return;
   }
 
-  // ৩. সফল লগইনে সার্ভার ও লোকাল কাউন্টার রিসেট
   await db.rpc('check_or_record_login_attempt', { p_email: email, p_action: 'reset' });
   localStorage.removeItem('gb_failed_attempts');
   localStorage.removeItem('gb_login_lock_until');
@@ -503,6 +502,7 @@ async function verifyAdminSession(userId) {
   await cacheProfiles();
   await loadDashboard();
 }
+
 // ============================================================
 // 2. NAVIGATION & TAB ROUTING
 // ============================================================
@@ -567,7 +567,7 @@ async function refreshCurrentTab() {
 }
 
 async function cacheProfiles() {
-  const { data } = await db.from('profiles').select('id, full_name, phone, role, status');
+  const { data } = await db.from('profiles').select('id, full_name, phone, contact_email, role, status');
   allProfilesMap = {};
   (data || []).forEach((p) => { allProfilesMap[p.id] = p; });
 }
@@ -982,7 +982,7 @@ function trackDriverOnMap(driverId) {
 }
 
 // ============================================================
-// 5. DRIVER MANAGEMENT (ONBOARDING, VERIFIED & FLEET)
+// 5. DRIVER MANAGEMENT (ONBOARDING, VERIFIED, CONTACT EMAIL & EARNINGS)
 // ============================================================
 async function loadDrivers() {
   showTableLoader('drivers-tbody', 8, 'ড্রাইভার তালিকা লোড হচ্ছে...');
@@ -990,7 +990,6 @@ async function loadDrivers() {
   const { data, error } = await db.from('drivers').select('*').order('created_at', { ascending: false });
   if (error) return showToast('ড্রাইভার লোড ব্যর্থ হয়েছে: ' + error.message);
 
-  // Pending আবেদনগুলোকে সবার ওপরে সাজানো
   const weight = { pending: 1, approved: 2, rejected: 3, suspended: 4 };
   allDrivers = (data || []).sort((a, b) => (weight[a.status] || 5) - (weight[b.status] || 5));
   renderDriversTable();
@@ -1005,7 +1004,8 @@ function renderDriversTable() {
     const prof = allProfilesMap[d.user_id] || allProfilesMap[d.id] || {};
     if (prof.role && prof.role !== 'driver' && d.status !== 'pending') return false;
 
-    const hay = `${prof.full_name || ''} ${prof.phone || ''} ${d.area || ''} ${d.vehicle_number || ''}`.toLowerCase();
+    const emailVal = d.contact_email || prof.contact_email || '';
+    const hay = `${prof.full_name || ''} ${prof.phone || ''} ${emailVal} ${d.area || ''} ${d.vehicle_number || ''}`.toLowerCase();
     if (q && !hay.includes(q)) return false;
 
     const expired = !d.package_expires_at || new Date(d.package_expires_at) < now;
@@ -1026,6 +1026,13 @@ function renderDriversTable() {
     const safeDriverId = escapeHTML(d.id);
     const safeName = escapeHTML(prof.full_name || 'N/A');
     const safePhone = escapeHTML(prof.phone || '');
+    const rawEmail = (d.contact_email || prof.contact_email || '').trim();
+    const safeEmail = escapeHTML(rawEmail);
+
+    const emailBadgeHtml = rawEmail
+      ? `<div style="margin-top:3px;font-size:11.5px;">✉ <code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10.5px;" data-action="copy-text" data-val="${safeEmail}">Copy</button></div>`
+      : `<div class="text-skipped" style="margin-top:2px;">ইমেইল যুক্ত নেই</div>`;
+
     const safeArea = d.area && d.area.trim() ? escapeHTML(d.area) : '<span class="text-skipped">এলাকা দেওয়া হয়নি</span>';
     const safeNid = d.nid_number && d.nid_number.trim() ? escapeHTML(d.nid_number) : '<span class="text-skipped">Skipped</span>';
     const safeLicense = d.license_number && d.license_number.trim() ? escapeHTML(d.license_number) : '<span class="text-skipped">Skipped</span>';
@@ -1052,7 +1059,8 @@ function renderDriversTable() {
       <tr class="${rowCls}">
         <td>
           <strong>${safeName}</strong> <span class="online-dot ${d.is_online ? 'on' : 'off'}"></span>${verifiedBadge}<br/>
-          <span class="muted-text">${safePhone}</span><br/>
+          <span class="muted-text">${safePhone}</span>
+          ${emailBadgeHtml}
           ${termsBadge}
         </td>
         <td>
@@ -1073,6 +1081,7 @@ function renderDriversTable() {
             <button class="btn btn-sm ${d.is_verified ? 'btn-verified-on' : 'btn-verified-off'}" data-action="toggle-verified" data-id="${safeDriverId}">
               ${d.is_verified ? '✔ Verified' : 'Mark Verified'}
             </button>
+            <button class="btn btn-sm btn-royal" data-action="open-earning-sheet" data-id="${safeDriverId}">Earning Sheet</button>
             <button class="btn btn-sm btn-white" data-action="track-driver" data-id="${safeDriverId}">Map</button>
             <button class="btn btn-sm btn-royal" data-action="grant-pass" data-id="${safeDriverId}">+7 Days</button>
             <button class="btn btn-sm btn-white" data-action="free-rides" data-id="${safeDriverId}">Free Rides</button>
@@ -1092,13 +1101,12 @@ async function setDriverStatus(driverId, status) {
     .eq('id', driverId);
   if (error) return showToast('আপডেট ব্যর্থ হয়েছে: ' + error.message);
 
-  // অনুমোদন দিলে profiles টেবিলেও role = 'driver' ও status = 'active' নিশ্চিত করা
   if (status === 'approved' && drv) {
     const uid = drv.user_id || drv.id;
     await db.from('profiles').update({ role: 'driver', status: 'active' }).eq('id', uid);
   }
 
-  const label = status === 'approved' ? 'অনুমোদিত (Approved) — Online বাটন আনলক হয়েছে!' : status;
+  const label = status === 'approved' ? 'অনুমোদিত (Approved) — Online বাটন আনলক হয়েছে!' : status;
   showToast(`ড্রাইভার স্ট্যাটাস ${label}`);
   loadDrivers();
 }
@@ -1135,6 +1143,7 @@ async function updateFreeRides(driverId, current) {
   showToast('ফ্রি রাইড আপডেট হয়েছে');
   loadDrivers();
 }
+
 // ============================================================
 // 6. BKASH WEEKLY PASS VERIFICATION (RPC + SUBSCRIPTION ON/OFF)
 // ============================================================
@@ -1247,8 +1256,9 @@ async function togglePaymentSubscription(paymentId, driverId, turnOn) {
   loadPayments();
   loadDashboard();
 }
+
 // ============================================================
-// 7. RIDES & DISPATCH MONITOR
+// 7. RIDES & DISPATCH MONITOR (WITH CONTACT EMAILS)
 // ============================================================
 async function loadRides() {
   showTableLoader('rides-tbody', 7, 'রাইড তালিকা লোড হচ্ছে...');
@@ -1257,16 +1267,18 @@ async function loadRides() {
   let query = db.from('rides').select('*').order('created_at', { ascending: false }).limit(100);
   if (status !== 'all') query = query.eq('status', status);
 
-  const [ridesRes, drvRes] = await Promise.all([query, db.from('drivers').select('id, user_id')]);
-  const drvUserMap = {};
-  (drvRes.data || []).forEach((d) => { drvUserMap[d.id] = d.user_id; });
+  const [ridesRes, drvRes] = await Promise.all([query, db.from('drivers').select('id, user_id, contact_email')]);
+  const drvMap = {};
+  (drvRes.data || []).forEach((d) => { drvMap[d.id] = d; });
 
   allRidesMap = {};
   (ridesRes.data || []).forEach((r) => { allRidesMap[r.id] = r; });
 
   document.getElementById('rides-tbody').innerHTML = (ridesRes.data || []).map((r) => {
-    const drvUid = drvUserMap[r.driver_id] || r.driver_id;
+    const drvObj = drvMap[r.driver_id] || {};
+    const drvUid = drvObj.user_id || r.driver_id;
     const drvProf = allProfilesMap[drvUid] || {};
+    const passProf = allProfilesMap[r.passenger_id] || {};
     const ongoing = ['searching', 'accepted', 'arrived', 'ongoing'].includes(r.status);
 
     const safeRideId = escapeHTML(r.id);
@@ -1275,10 +1287,21 @@ async function loadRides() {
     const safeDrop = escapeHTML(r.drop_area || r.drop_text || '');
     const safeCreated = escapeHTML(new Date(r.created_at).toLocaleString());
     const safeOtp = escapeHTML(r.otp || '—');
-    const safePassName = escapeHTML(r.passenger_name || 'N/A');
-    const safePassPhone = escapeHTML(r.passenger_phone || '');
+    const safePassName = escapeHTML(r.passenger_name || passProf.full_name || 'N/A');
+    const safePassPhone = escapeHTML(r.passenger_phone || passProf.phone || '');
+    const passEmail = (passProf.contact_email || '').trim();
+    const passEmailHtml = passEmail
+      ? `<div style="font-size:11px;margin-top:2px;"><code>${escapeHTML(passEmail)}</code> <button type="button" class="btn btn-sm btn-white" style="padding:1px 5px;font-size:10px;" data-action="copy-text" data-val="${escapeHTML(passEmail)}">Copy</button></div>`
+      : `<div class="text-skipped" style="font-size:11px;">ইমেইল যুক্ত নেই</div>`;
+
     const safeDrvName = escapeHTML(drvProf.full_name || 'Unassigned');
     const safeDrvPhone = escapeHTML(drvProf.phone || '');
+    const drvEmail = (drvObj.contact_email || drvProf.contact_email || '').trim();
+    const drvEmailHtml = r.driver_id
+      ? (drvEmail
+        ? `<div style="font-size:11px;margin-top:2px;"><code>${escapeHTML(drvEmail)}</code></div>`
+        : `<div class="text-skipped" style="font-size:11px;">ইমেইল যুক্ত নেই</div>`)
+      : '';
     const safeStatus = escapeHTML(r.status || '');
 
     return `
@@ -1286,11 +1309,12 @@ async function loadRides() {
         <td><strong>${safePickup}</strong> → <strong>${safeDrop}</strong><br/><span class="muted-text">${safeCreated}</span></td>
         <td>${Number(r.distance_km) || 0} km<br/><strong>৳${Number(r.final_fare || r.offered_fare || 0)}</strong></td>
         <td><code>${safeOtp}</code></td>
-        <td>${safePassName}<br/><span class="muted-text">${safePassPhone}</span></td>
+        <td>${safePassName}<br/><span class="muted-text">${safePassPhone}</span>${passEmailHtml}</td>
         <td>
           ${safeDrvName}<br/>
           <span class="muted-text">${safeDrvPhone}</span>
-          ${r.driver_id ? `<br/><button class="btn btn-sm btn-white" style="margin-top:4px;" data-action="track-driver" data-id="${safeDriverId}">Track Rider</button>` : ''}
+          ${drvEmailHtml}
+          ${r.driver_id ? `<button class="btn btn-sm btn-white" style="margin-top:4px;" data-action="track-driver" data-id="${safeDriverId}">Track Rider</button>` : ''}
         </td>
         <td><span class="status-badge sb-blue">${safeStatus}</span> ${r.rating ? `<br/><small>Rating: ${Number(r.rating)}</small>` : ''}</td>
         <td>
@@ -1319,7 +1343,7 @@ async function forceRideStatus(rideId, driverId, newStatus) {
 }
 
 // ============================================================
-// 8. PASSENGERS & INCIDENT REPORTS
+// 8. PASSENGERS, INCIDENT REPORTS (GMAIL REPLY) & EARNING SHEET
 // ============================================================
 function togglePassReport(type) {
   document.getElementById('view-passengers').classList.toggle('hidden', type !== 'passengers');
@@ -1327,11 +1351,11 @@ function togglePassReport(type) {
 }
 
 async function loadPassengersAndReports() {
-  showTableLoader('passengers-tbody', 5, 'যাত্রী তালিকা লোড হচ্ছে...');
+  showTableLoader('passengers-tbody', 6, 'যাত্রী তালিকা লোড হচ্ছে...');
   const [profRes, drvRes, ridesRes, repRes] = await Promise.all([
     db.from('profiles').select('*').eq('role', 'passenger'),
     db.from('drivers').select('id, user_id'),
-    db.from('rides').select('passenger_id'),
+    db.from('rides').select('id, passenger_id, passenger_name, passenger_phone'),
     db.from('reports').select('*').order('created_at', { ascending: false })
   ]);
 
@@ -1345,19 +1369,30 @@ async function loadPassengersAndReports() {
   purePassengers.forEach((p) => { allProfilesMap[p.id] = p; });
 
   const counts = {};
-  (ridesRes.data || []).forEach((r) => { counts[r.passenger_id] = (counts[r.passenger_id] || 0) + 1; });
+  const rideMap = {};
+  (ridesRes.data || []).forEach((r) => {
+    counts[r.passenger_id] = (counts[r.passenger_id] || 0) + 1;
+    rideMap[r.id] = r;
+  });
 
   document.getElementById('passengers-tbody').innerHTML = purePassengers.map((p) => {
     const safeId = escapeHTML(p.id);
     const safeName = escapeHTML(p.full_name || 'N/A');
     const safePhone = escapeHTML(p.phone || 'N/A');
+    const rawEmail = (p.contact_email || '').trim();
+    const safeEmail = escapeHTML(rawEmail);
     const currentStatus = (p.status || 'active').toLowerCase();
     const isSuspended = currentStatus === 'suspended';
+
+    const emailCell = rawEmail
+      ? `<code>${safeEmail}</code> <button type="button" class="btn btn-sm btn-white" style="padding:2px 7px;font-size:11px;" data-action="copy-text" data-val="${safeEmail}">Copy</button>`
+      : `<span class="text-skipped">ইমেইল যুক্ত নেই</span>`;
 
     return `
       <tr>
         <td><strong>${safeName}</strong></td>
         <td>${safePhone}</td>
+        <td>${emailCell}</td>
         <td>${Number(counts[p.id]) || 0} টি রাইড</td>
         <td>
           <span class="status-badge ${isSuspended ? 'sb-red' : 'sb-green'}"
@@ -1381,17 +1416,35 @@ async function loadPassengersAndReports() {
         </td>
       </tr>
     `;
-  }).join('') || '<tr><td colspan="5">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
+  }).join('') || '<tr><td colspan="6">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
 
-  document.getElementById('reports-tbody').innerHTML = (repRes.data || []).map((rep) => `
-    <tr>
-      <td>${rep.created_at ? escapeHTML(new Date(rep.created_at).toLocaleString()) : 'N/A'}</td>
-      <td><span class="status-badge sb-red">${escapeHTML(rep.report_type || 'Report')}</span></td>
-      <td><strong>${escapeHTML(rep.reason || '')}</strong><br/><span class="muted-text">${escapeHTML(rep.details || '')}</span></td>
-      <td><code>${escapeHTML(rep.ride_id || '—')}</code></td>
-      <td><code>${escapeHTML(rep.driver_id || '—')}</code></td>
-    </tr>
-  `).join('') || '<tr><td colspan="5">কোনো অভিযোগ রিপোর্ট নেই।</td></tr>';
+  document.getElementById('reports-tbody').innerHTML = (repRes.data || []).map((rep) => {
+    const linkedRide = rep.ride_id ? rideMap[rep.ride_id] : null;
+    const passId = rep.reporter_id || rep.passenger_id || linkedRide?.passenger_id || '';
+    const passProf = allProfilesMap[passId] || {};
+    const passName = passProf.full_name || linkedRide?.passenger_name || 'Passenger';
+    const passEmail = (passProf.contact_email || '').trim();
+    const rideId = rep.ride_id || 'N/A';
+
+    const subject = `Go Barishal Support - Ride #${rideId}`;
+    const body = `Assalamu Alaikum ${passName},\n\nআপনার Go Barishal রাইড (Ride #${rideId}) সংক্রান্ত রিপোর্টটি আমরা পেয়েছি।\nবিষয়: ${rep.reason || 'Support Inquiry'}\n\nআমাদের সাপোর্ট টিম বিষয়টি পর্যালোচনা করছে। সরাসরি সহায়তার জন্য কল করুন: 09638306861।\n\nধন্যবাদান্তে,\nGo Barishal Support`;
+    const mailtoHref = `mailto:${encodeURIComponent(passEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+    const emailReplyHtml = passEmail
+      ? `<div><code>${escapeHTML(passEmail)}</code> <button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10.5px;" data-action="copy-text" data-val="${escapeHTML(passEmail)}">Copy</button></div>
+         <a href="${mailtoHref}" class="btn btn-sm btn-royal" style="margin-top:5px;">✉ জিমেইলে উত্তর দিন</a>`
+      : `<span class="text-skipped">ইমেইল যুক্ত নেই</span>`;
+
+    return `
+      <tr>
+        <td>${rep.created_at ? escapeHTML(new Date(rep.created_at).toLocaleString()) : 'N/A'}</td>
+        <td><span class="status-badge sb-red">${escapeHTML(rep.report_type || 'Report')}</span></td>
+        <td><strong>${escapeHTML(rep.reason || '')}</strong><br/><span class="muted-text">${escapeHTML(rep.details || '')}</span></td>
+        <td>Ride: <code>${escapeHTML(rideId)}</code><br/>Driver: <code>${escapeHTML(rep.driver_id || '—')}</code></td>
+        <td>${emailReplyHtml}</td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="5">কোনো অভিযোগ রিপোর্ট নেই।</td></tr>';
 }
 
 async function setPassengerStatus(passengerId, newStatus) {
@@ -1406,6 +1459,131 @@ async function setPassengerStatus(passengerId, newStatus) {
   if (error) return showToast('স্ট্যাটাস আপডেট ব্যর্থ: ' + error.message);
   showToast(`যাত্রীর স্ট্যাটাস ${newStatus} করা হয়েছে!`);
   loadPassengersAndReports();
+}
+
+async function openRiderEarningModal(driverId) {
+  const drv = allDrivers.find((d) => String(d.id) === String(driverId));
+  if (!drv) return showToast('ড্রাইভার তথ্য পাওয়া যায়নি');
+
+  const uid = drv.user_id || drv.id;
+  const prof = allProfilesMap[uid] || {};
+  const email = (drv.contact_email || prof.contact_email || '').trim();
+
+  document.getElementById('earn-driver-id').value = drv.id;
+  document.getElementById('earn-driver-name').textContent = prof.full_name || 'Rider';
+  document.getElementById('earn-driver-phone').textContent = prof.phone || 'N/A';
+  document.getElementById('earn-driver-email').textContent = email || 'ইমেইল যুক্ত নেই';
+  document.getElementById('earn-period-select').value = '7';
+  document.getElementById('earning-modal').classList.remove('hidden');
+
+  await recalculateRiderEarningSheet();
+}
+
+function closeRiderEarningModal() {
+  document.getElementById('earning-modal')?.classList.add('hidden');
+}
+
+async function recalculateRiderEarningSheet() {
+  const driverId = document.getElementById('earn-driver-id')?.value;
+  const days = parseInt(document.getElementById('earn-period-select')?.value || '7', 10);
+  const drv = allDrivers.find((d) => String(d.id) === String(driverId));
+  if (!drv) return;
+
+  const uid = drv.user_id || drv.id;
+  const prof = allProfilesMap[uid] || {};
+  const riderName = prof.full_name || 'Rider';
+  const riderPhone = prof.phone || 'N/A';
+  const riderEmail = (drv.contact_email || prof.contact_email || '').trim();
+
+  const sinceIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const [ridesRes, ctrlRes] = await Promise.all([
+    db.from('rides')
+      .select('id, created_at, pickup_area, drop_area, final_fare, offered_fare, status')
+      .eq('driver_id', drv.id)
+      .eq('status', 'completed')
+      .gte('created_at', sinceIso)
+      .order('created_at', { ascending: false }),
+    db.from('system_controls').select('pilot_mode, weekly_pass_fee').eq('id', 1).single()
+  ]);
+
+  const completedRides = ridesRes.data || [];
+  const totalTrips = completedRides.length;
+  const grossFare = completedRides.reduce((sum, r) => sum + Number(r.final_fare || r.offered_fare || 0), 0);
+
+  const isPilot = Boolean(ctrlRes.data?.pilot_mode);
+  const basePassFee = Number(ctrlRes.data?.weekly_pass_fee ?? 150);
+  const passMultiplier = days === 30 ? 4 : 1;
+  const passFee = isPilot ? 0 : (basePassFee * passMultiplier);
+  const netEarnings = Math.max(0, grossFare - passFee);
+
+  document.getElementById('earn-total-trips').textContent = `${totalTrips} টি`;
+  document.getElementById('earn-gross-fare').textContent = `৳${grossFare.toLocaleString()}`;
+  document.getElementById('earn-pass-fee').textContent = isPilot ? '৳0 (30-Day Pilot Free)' : `- ৳${passFee.toLocaleString()}`;
+  document.getElementById('earn-net-income').textContent = `৳${netEarnings.toLocaleString()}`;
+
+  const periodLabel = days === 7 ? 'Weekly (গত ৭ দিন)' : 'Monthly (গত ৩০ দিন)';
+  currentEarningSnapshot = {
+    driverId: drv.id,
+    riderName,
+    riderPhone,
+    riderEmail,
+    days,
+    periodLabel,
+    totalTrips,
+    grossFare,
+    passFee,
+    netEarnings,
+    rides: completedRides
+  };
+
+  const subject = `Go Barishal ${days === 7 ? 'Weekly' : 'Monthly'} Earning Sheet — ${riderName}`;
+  const body = `Assalamu Alaikum ${riderName},\n\nআপনার Go Barishal রাইডার আর্নিং সামারি (${periodLabel}):\n• মোট সম্পন্ন ট্রিপ (Completed Trips): ${totalTrips} টি\n• মোট ভাড়া (Gross Fare): ৳${grossFare}\n• উইকলি পাস ফি (Weekly Pass Fee): ৳${passFee}\n• নিট আয় (Net Rider Earnings): ৳${netEarnings}\n\nGoogle Sheet Link (এখানে আপনার আপলোড করা শীটের লিংক পেস্ট করুন): [PASTE_GOOGLE_SHEET_LINK_HERE]\n\nধন্যবাদান্তে,\nGo Barishal Operations`;
+
+  const gmailBtn = document.getElementById('earn-gmail-btn');
+  if (gmailBtn) {
+    gmailBtn.href = `mailto:${encodeURIComponent(riderEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+}
+
+function downloadRiderEarningCsv() {
+  if (!currentEarningSnapshot) return;
+  const s = currentEarningSnapshot;
+  const rows = [
+    ['Go Barishal Rider Earning Statement'],
+    ['Rider Name', s.riderName],
+    ['Phone', s.riderPhone],
+    ['Contact Email', s.riderEmail || 'N/A'],
+    ['Period', s.periodLabel],
+    ['Total Completed Trips', s.totalTrips],
+    ['Gross Fare (BDT)', s.grossFare],
+    ['Weekly Pass Fee (BDT)', s.passFee],
+    ['Net Rider Earnings (BDT)', s.netEarnings],
+    [],
+    ['Ride ID', 'Date', 'Pickup', 'Drop', 'Fare (BDT)'],
+    ...s.rides.map((r) => [
+      r.id,
+      r.created_at ? new Date(r.created_at).toLocaleString('en-GB') : '',
+      r.pickup_area || '',
+      r.drop_area || '',
+      Number(r.final_fare || r.offered_fare || 0)
+    ])
+  ];
+
+  const csvText = rows.map((cols) => cols.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const slug = s.riderName.replace(/\s+/g, '_').toLowerCase();
+  a.style.display = 'none';
+  a.href = url;
+  a.download = `go_barishal_earning_${slug}_${s.days}d_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 250);
+  showToast('✅ Earning Sheet CSV ডাউনলোড হয়েছে!');
 }
 
 // ============================================================
@@ -1522,14 +1700,27 @@ async function exportTableToCsv(tableName) {
   if (!allowed.includes(tableName)) return;
 
   showToast(`⏳ ${tableName} ব্যাকআপ তৈরি হচ্ছে...`);
+  if (tableName === 'drivers') await cacheProfiles();
+
   const { data, error } = await db.from(tableName).select('*').limit(5000);
   if (error) return showToast(`❌ ${tableName} ব্যাকআপ ব্যর্থ: ` + error.message);
   if (!data || data.length === 0) return showToast(`⚠️ ${tableName} টেবিলে কোনো ডাটা নেই`);
 
-  const headers = Object.keys(data[0]);
+  const enrichedData = data.map((row) => {
+    if (tableName === 'profiles') {
+      return { ...row, contact_email: row.contact_email || '' };
+    }
+    if (tableName === 'drivers') {
+      const prof = allProfilesMap[row.user_id] || allProfilesMap[row.id] || {};
+      return { ...row, contact_email: row.contact_email || prof.contact_email || '' };
+    }
+    return row;
+  });
+
+  const headers = Object.keys(enrichedData[0]);
   const csvRows = [
     headers.join(','),
-    ...data.map((row) =>
+    ...enrichedData.map((row) =>
       headers.map((h) => {
         const raw = row[h];
         const val = raw === null || raw === undefined ? '' : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
@@ -1551,8 +1742,9 @@ async function exportTableToCsv(tableName) {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }, 300);
-  showToast(`✅ ${tableName} CSV (${data.length} rows) ডাউনলোড সম্পন্ন!`);
+  showToast(`✅ ${tableName} CSV (${enrichedData.length} rows) ডাউনলোড সম্পন্ন!`);
 }
+
 // ============================================================
 // 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + CRYPTO TEMP PASS + WHATSAPP)
 // ============================================================
@@ -1566,7 +1758,7 @@ function generateAutoTempPassword() {
   for (let i = 0; i < arr.length; i++) {
     pass += chars[arr[i] % chars.length];
   }
-  return pass; // যেমন: GB-K9mP4xR7@wL2
+  return pass;
 }
 
 function fillAutoTempPassword() {
@@ -1698,7 +1890,6 @@ async function submitNewPassword() {
     const syncedPhone = data.phone || (document.getElementById('reset-phone-input')?.value || '').trim();
     const syncedEmail = data.email || `${syncedPhone}@gobarishal.app`;
 
-    // মডাল UI-তে সিঙ্ক হওয়া ফোন ও ইমেইল দেখানো
     if (document.getElementById('reset-phone-input')) {
       document.getElementById('reset-phone-input').value = syncedPhone;
     }
@@ -1730,6 +1921,7 @@ async function submitNewPassword() {
     }
   }
 }
+
 // ============================================================
 // 11. PROMO CODES, SCHEDULED BANNERS & APP NOTICES
 // ============================================================
@@ -2240,6 +2432,18 @@ document.addEventListener('click', (e) => {
     setDriverStatus(id, 'suspended');
   } else if (action === 'toggle-verified') {
     toggleDriverVerified(id);
+  } else if (action === 'open-earning-sheet') {
+    openRiderEarningModal(id);
+  } else if (action === 'close-earning-modal') {
+    closeRiderEarningModal();
+  } else if (action === 'download-earning-csv') {
+    downloadRiderEarningCsv();
+  } else if (action === 'copy-text') {
+    const val = btn.dataset.val || '';
+    if (val) {
+      navigator.clipboard.writeText(val);
+      showToast('কপি হয়েছে: ' + val);
+    }
   } else if (action === 'toggle-driver-status') {
     const drv = allDrivers.find((d) => String(d.id) === String(id));
     if (!drv) return;
