@@ -2287,7 +2287,6 @@ document.addEventListener('click', (e) => {
     }
   }
 });
-});
 
 document.addEventListener('change', (e) => {
   const input = e.target.closest('input[data-toggle-type]');
