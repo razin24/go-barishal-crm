@@ -216,6 +216,14 @@ function bindWorkspaceForms() {
       e.preventDefault();
       await saveSystemControls();
     });
+
+    // প্রতিটি সুইচ টগল করার সাথে সাথেই অটো-সেভ হবে
+    ['ctrl-emergency-mode', 'ctrl-passenger-maint', 'ctrl-rider-maint', 'ctrl-new-rides', 'ctrl-pilot-mode'].forEach((switchId) => {
+      const sw = document.getElementById(switchId);
+      if (sw) {
+        sw.addEventListener('change', () => saveSystemControls(true));
+      }
+    });
   }
   // ১. ইমেজ ব্যানার বিজ্ঞাপন ফর্ম
   const bannerForm = document.getElementById('banner-ad-form');
@@ -1430,7 +1438,11 @@ async function loadSettings() {
     document.getElementById('set-support-phone').value = data.support_phone || '09638306861';
   }
 
-  if (!ctrlRes.error && ctrlRes.data) {
+  const badge = document.getElementById('sys-control-sync-badge');
+  if (ctrlRes.error) {
+    if (badge) badge.textContent = 'Load Error';
+    showToast('System Controls লোড ব্যর্থ: ' + ctrlRes.error.message);
+  } else if (ctrlRes.data) {
     const c = ctrlRes.data;
     document.getElementById('ctrl-emergency-mode').checked = Boolean(c.emergency_mode);
     document.getElementById('ctrl-emergency-msg').value = c.emergency_message || '';
@@ -1443,44 +1455,62 @@ async function loadSettings() {
     if (document.getElementById('ctrl-pilot-end')) {
       document.getElementById('ctrl-pilot-end').value = toLocalDatetimeInput(c.pilot_end_date);
     }
+    if (badge) badge.textContent = 'Live Sync ✓';
   }
 }
 
-async function saveSystemControls() {
+async function saveSystemControls(isAuto = false) {
   const btn = document.getElementById('save-sys-controls-btn');
-  if (btn) {
+  const badge = document.getElementById('sys-control-sync-badge');
+
+  if (btn && !isAuto) {
     btn.disabled = true;
     btn.textContent = 'সেভ হচ্ছে...';
   }
+  if (badge) badge.textContent = 'Saving...';
 
   try {
     const { data: { session } } = await db.auth.getSession();
     const pilotEndRaw = document.getElementById('ctrl-pilot-end')?.value;
 
     const payload = {
-      id: 1,
-      emergency_mode: document.getElementById('ctrl-emergency-mode').checked,
-      emergency_message: document.getElementById('ctrl-emergency-msg').value.trim() || 'সিস্টেম জরুরি রক্ষণাবেক্ষণের জন্য সাময়িক বন্ধ আছে।',
-      passenger_maintenance: document.getElementById('ctrl-passenger-maint').checked,
-      rider_maintenance: document.getElementById('ctrl-rider-maint').checked,
-      new_rides_enabled: document.getElementById('ctrl-new-rides').checked,
-      pilot_mode: document.getElementById('ctrl-pilot-mode').checked,
-      commission_percent: parseFloat(document.getElementById('ctrl-commission-pct').value) || 0,
-      weekly_pass_fee: parseFloat(document.getElementById('ctrl-weekly-fee').value) || 150,
+      emergency_mode: Boolean(document.getElementById('ctrl-emergency-mode')?.checked),
+      emergency_message: document.getElementById('ctrl-emergency-msg')?.value.trim() || 'সিস্টেম জরুরি রক্ষণাবেক্ষণের জন্য সাময়িক বন্ধ আছে।',
+      passenger_maintenance: Boolean(document.getElementById('ctrl-passenger-maint')?.checked),
+      rider_maintenance: Boolean(document.getElementById('ctrl-rider-maint')?.checked),
+      new_rides_enabled: Boolean(document.getElementById('ctrl-new-rides')?.checked),
+      pilot_mode: Boolean(document.getElementById('ctrl-pilot-mode')?.checked),
+      commission_percent: parseFloat(document.getElementById('ctrl-commission-pct')?.value) || 0,
+      weekly_pass_fee: parseFloat(document.getElementById('ctrl-weekly-fee')?.value) || 150,
       pilot_end_date: pilotEndRaw ? new Date(pilotEndRaw).toISOString() : null,
       updated_by: session?.user?.id || null,
       updated_at: new Date().toISOString()
     };
 
-    const { error } = await db.from('system_controls').upsert(payload, { onConflict: 'id' });
+    const { data: updatedRows, error } = await db
+      .from('system_controls')
+      .update(payload)
+      .eq('id', 1)
+      .select();
+
     if (error) {
-      return showToast('System Control সেভ ব্যর্থ: ' + error.message);
+      if (badge) badge.textContent = 'Sync Error';
+      return showToast('❌ System Control সেভ ব্যর্থ: ' + error.message);
     }
 
-    await db.from('public_settings').upsert({ id: 1, weekly_pass_price: payload.weekly_pass_fee }, { onConflict: 'id' });
-    showToast('✅ System Controls সেভ হয়েছে এবং Audit Log-এ রেকর্ড করা হয়েছে!');
+    if (!updatedRows || updatedRows.length === 0) {
+      const { error: insErr } = await db.from('system_controls').insert({ id: 1, ...payload });
+      if (insErr) {
+        if (badge) badge.textContent = 'Sync Error';
+        return showToast('❌ ইনসার্ট ব্যর্থ: ' + insErr.message);
+      }
+    }
+
+    await db.from('public_settings').update({ weekly_pass_price: payload.weekly_pass_fee }).eq('id', 1);
+    if (badge) badge.textContent = 'Synced ✓';
+    showToast(isAuto ? '✅ সুইচ অবস্থা সাথে সাথে সেভ হয়েছে!' : '✅ System Controls সেভ হয়েছে এবং Audit Log-এ রেকর্ড করা হয়েছে!');
   } finally {
-    if (btn) {
+    if (btn && !isAuto) {
       btn.disabled = false;
       btn.textContent = 'System Controls সেভ ও লগ করুন';
     }
@@ -1491,33 +1521,37 @@ async function exportTableToCsv(tableName) {
   const allowed = ['profiles', 'drivers', 'rides'];
   if (!allowed.includes(tableName)) return;
 
-  showToast(`${tableName} ব্যাকআপ তৈরি হচ্ছে...`);
-  const { data, error } = await db.from(tableName).select('*');
-  if (error) return showToast(`${tableName} ব্যাকআপ ব্যর্থ: ` + error.message);
-  if (!data || data.length === 0) return showToast(`${tableName} টেবিলে কোনো ডাটা নেই`);
+  showToast(`⏳ ${tableName} ব্যাকআপ তৈরি হচ্ছে...`);
+  const { data, error } = await db.from(tableName).select('*').limit(5000);
+  if (error) return showToast(`❌ ${tableName} ব্যাকআপ ব্যর্থ: ` + error.message);
+  if (!data || data.length === 0) return showToast(`⚠️ ${tableName} টেবিলে কোনো ডাটা নেই`);
 
   const headers = Object.keys(data[0]);
   const csvRows = [
     headers.join(','),
     ...data.map((row) =>
       headers.map((h) => {
-        const val = row[h] === null || row[h] === undefined ? '' : String(row[h]);
+        const raw = row[h];
+        const val = raw === null || raw === undefined ? '' : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
         return `"${val.replace(/"/g, '""')}"`;
       }).join(',')
     )
   ];
 
-  const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + csvRows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const dateTag = new Date().toISOString().slice(0, 10);
+  a.style.display = 'none';
   a.href = url;
   a.download = `go_barishal_${tableName}_${dateTag}.csv`;
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  showToast(`✅ ${tableName} CSV ডাউনলোড সম্পন্ন!`);
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 300);
+  showToast(`✅ ${tableName} CSV (${data.length} rows) ডাউনলোড সম্পন্ন!`);
 }
 // ============================================================
 // 10. ID LOOKUP & PASSWORD RESET MODAL (RPC + CRYPTO TEMP PASS + WHATSAPP)
