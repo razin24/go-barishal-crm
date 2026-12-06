@@ -2016,3 +2016,114 @@ body.initial-boot .gb-preloader {
   background: #E2E8F0;
   margin: 4px 0;
 }
+/* ============================================================
+   COMPACT SINGLE-LINE DRIVER TABLE & HOVER DROPDOWN FIX
+   ============================================================ */
+#tab-drivers .table-wrap {
+  overflow: visible !important;
+}
+
+#drivers-tbody td {
+  white-space: nowrap !important;
+  vertical-align: middle !important;
+  padding: 9px 12px !important;
+}
+
+.action-dropdown {
+  position: relative !important;
+  display: inline-block !important;
+}
+
+.action-trigger-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.action-trigger-btn:hover {
+  background: #F3E8FF;
+  border-color: #7E22CE;
+  color: #4A148C;
+}
+
+.action-dropdown-menu {
+  display: none !important;
+  position: absolute !important;
+  right: 0 !important;
+  top: calc(100% + 4px) !important;
+  min-width: 200px !important;
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18) !important;
+  padding: 6px !important;
+  z-index: 9999 !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  text-align: left !important;
+}
+
+/* মাউস নিলে (Hover) বা ক্লিক করলে সুন্দর কার্ড ভাসবে */
+.action-dropdown:hover .action-dropdown-menu,
+.action-dropdown:focus-within .action-dropdown-menu {
+  display: flex !important;
+}
+
+/* একদম নিচের রো-গুলোর মেনু ওপরের দিকে ভাসবে যাতে নিচে কেটে না যায় */
+#drivers-tbody tr:nth-last-child(-n+2) .action-dropdown-menu {
+  top: auto !important;
+  bottom: calc(100% + 4px) !important;
+}
+
+.action-menu-item {
+  width: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 7px 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #1E293B !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 7px !important;
+  cursor: pointer !important;
+  text-align: left !important;
+}
+
+.action-menu-item:hover {
+  background: #F3E8FF !important;
+  color: #4A148C !important;
+}
+
+.action-menu-item.is-danger {
+  color: #B91C1C !important;
+}
+
+.action-menu-item.is-danger:hover {
+  background: #FEF2F2 !important;
+}
+
+.action-menu-item.is-success {
+  color: #15803D !important;
+}
+
+.action-menu-item.is-success:hover {
+  background: #F0FDF4 !important;
+}
+
+.action-menu-divider {
+  height: 1px !important;
+  background: #E2E8F0 !important;
+  margin: 4px 0 !important;
+}
