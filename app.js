@@ -27,6 +27,7 @@ let allMapDriversCache = [];
 let cachedAnnouncementsMap = {};
 let isMarketingHubOpen = false;
 let currentEarningSnapshot = null;
+let allSupportTicketsMap = {};
 
 // ============================================================
 // SECURITY HELPERS: XSS ESCAPING, URL SANITIZATION & AUTH TOKEN
