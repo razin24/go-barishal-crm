@@ -2634,6 +2634,14 @@ document.addEventListener('click', (e) => {
     if (ride && ride.pickup_lat && ride.pickup_lng && fleetMap) {
       fleetMap.setView([Number(ride.pickup_lat), Number(ride.pickup_lng)], 16);
     }
+    } else if (action === 'open-ticket-modal') {
+    openSupportTicketModal(id);
+  } else if (action === 'close-ticket-modal') {
+    closeSupportTicketModal();
+  } else if (action === 'insert-ticket-tpl') {
+    insertTicketQuickReply(btn.dataset.tpl || '');
+  } else if (action === 'save-ticket-reply') {
+    saveSupportTicketReply();
   } else if (action === 'approve-driver') {
     setDriverStatus(id, 'approved');
   } else if (action === 'reject-driver') {
@@ -2781,4 +2789,7 @@ document.addEventListener('change', (e) => {
   } else if (type === 'mkt-task') {
     toggleMarketingTask(id, checked);
   }
+});
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'tkt-admin-reply') updateTicketGmailLink();
 });
