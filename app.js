@@ -1355,20 +1355,33 @@ async function forceRideStatus(rideId, driverId, newStatus) {
 }
 
 // ============================================================
-// 8. PASSENGERS, INCIDENT REPORTS (GMAIL REPLY) & EARNING SHEET
+// 8. PASSENGERS, SUPPORT TICKETS, INCIDENT REPORTS & EARNING SHEET
 // ============================================================
+let allSupportTicketsMap = {};
+
 function togglePassReport(type) {
-  document.getElementById('view-passengers').classList.toggle('hidden', type !== 'passengers');
-  document.getElementById('view-reports').classList.toggle('hidden', type !== 'reports');
+  document.getElementById('view-passengers')?.classList.toggle('hidden', type !== 'passengers');
+  document.getElementById('view-tickets')?.classList.toggle('hidden', type !== 'tickets');
+  document.getElementById('view-reports')?.classList.toggle('hidden', type !== 'reports');
+
+  const btnPass = document.getElementById('btn-tab-passengers');
+  const btnTkt = document.getElementById('btn-tab-tickets');
+  const btnRep = document.getElementById('btn-tab-reports');
+  if (btnPass) btnPass.className = `btn btn-sm ${type === 'passengers' ? 'btn-royal' : 'btn-white'}`;
+  if (btnTkt) btnTkt.className = `btn btn-sm ${type === 'tickets' ? 'btn-royal' : 'btn-white'}`;
+  if (btnRep) btnRep.className = `btn btn-sm ${type === 'reports' ? 'btn-royal' : 'btn-white'}`;
 }
 
 async function loadPassengersAndReports() {
   showTableLoader('passengers-tbody', 6, 'যাত্রী তালিকা লোড হচ্ছে...');
-  const [profRes, drvRes, ridesRes, repRes] = await Promise.all([
+  showTableLoader('support-tickets-tbody', 6, 'সাপোর্ট টিকেট লোড হচ্ছে...');
+
+  const [profRes, drvRes, ridesRes, repRes, tktRes] = await Promise.all([
     db.from('profiles').select('*').eq('role', 'passenger'),
     db.from('drivers').select('id, user_id'),
     db.from('rides').select('id, passenger_id, passenger_name, passenger_phone'),
-    db.from('reports').select('*').order('created_at', { ascending: false })
+    db.from('reports').select('*').order('created_at', { ascending: false }),
+    db.from('support_tickets').select('*').order('created_at', { ascending: false })
   ]);
 
   const driverUidSet = new Set();
@@ -1430,6 +1443,66 @@ async function loadPassengersAndReports() {
     `;
   }).join('') || '<tr><td colspan="6">কোনো যাত্রী পাওয়া যায়নি।</td></tr>';
 
+  // সাপোর্ট টিকেট টেবিল ও ওপেন ব্যাজ কাউন্ট
+  const tickets = tktRes.data || [];
+  allSupportTicketsMap = {};
+  tickets.forEach((t) => { allSupportTicketsMap[t.id] = t; });
+
+  const openTicketsCount = tickets.filter((t) => (t.status || 'open') !== 'resolved').length;
+  const badgeEl = document.getElementById('open-tickets-badge');
+  if (badgeEl) {
+    if (openTicketsCount > 0) {
+      badgeEl.textContent = openTicketsCount;
+      badgeEl.classList.remove('hidden');
+    } else {
+      badgeEl.classList.add('hidden');
+    }
+  }
+
+  const tktTbody = document.getElementById('support-tickets-tbody');
+  if (tktTbody) {
+    tktTbody.innerHTML = tickets.map((t) => {
+      const safeId = escapeHTML(t.id);
+      const safeCode = escapeHTML(t.ticket_code || String(t.id).slice(0, 8));
+      const safeName = escapeHTML(t.user_name || 'User');
+      const safePhone = escapeHTML(t.user_phone || 'N/A');
+      const rawEmail = (t.contact_email || '').trim();
+      const safeEmail = escapeHTML(rawEmail);
+      const safeCat = escapeHTML(t.category || 'General');
+      const safeRide = escapeHTML(t.ride_ref || 'N/A');
+      const safeDesc = escapeHTML(t.description || '');
+      const st = (t.status || 'open').toLowerCase();
+      const statusLabel = st === 'resolved' ? 'resolved (সমাধান)' : (st === 'in_progress' ? 'in_progress (চলমান)' : 'open (অপেক্ষমান)');
+      const statusCls = st === 'resolved' ? 'sb-green' : (st === 'in_progress' ? 'sb-amber' : 'sb-red');
+      const timeStr = t.created_at ? escapeHTML(new Date(t.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })) : 'N/A';
+
+      return `
+        <tr>
+          <td>
+            <strong><code>${safeCode}</code></strong><br/>
+            <span class="muted-text" style="font-size:11px;">${timeStr}</span>
+          </td>
+          <td>
+            <strong>${safeName}</strong> <span class="muted-text">(${safePhone})</span><br/>
+            ${rawEmail ? `<code style="font-size:11px;">${safeEmail}</code>` : '<span class="text-skipped" style="font-size:11px;">ইমেইল যুক্ত নেই</span>'}
+          </td>
+          <td>
+            <span class="status-badge sb-blue">${safeCat}</span><br/>
+            <span class="muted-text" style="font-size:11px;">Ride: <code>${safeRide}</code></span>
+          </td>
+          <td>
+            <div class="ticket-desc-preview" title="${safeDesc}">${safeDesc}</div>
+            ${t.admin_reply ? '<span class="status-badge sb-green" style="font-size:10px;margin-top:3px;">✓ Replied</span>' : ''}
+          </td>
+          <td><span class="status-badge ${statusCls}">${statusLabel}</span></td>
+          <td style="text-align:right;">
+            <button type="button" class="btn btn-sm btn-royal" data-action="open-ticket-modal" data-id="${safeId}">টিকেট হ্যান্ডেল করুন</button>
+          </td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="6">কোনো সাপোর্ট টিকেট পাওয়া যায়নি।</td></tr>';
+  }
+
   document.getElementById('reports-tbody').innerHTML = (repRes.data || []).map((rep) => {
     const linkedRide = rep.ride_id ? rideMap[rep.ride_id] : null;
     const passId = rep.reporter_id || rep.passenger_id || linkedRide?.passenger_id || '';
@@ -1439,7 +1512,7 @@ async function loadPassengersAndReports() {
     const rideId = rep.ride_id || 'N/A';
 
     const subject = `Go Barishal Support - Ride #${rideId}`;
-    const body = `Assalamu Alaikum ${passName},\n\nআপনার Go Barishal রাইড (Ride #${rideId}) সংক্রান্ত রিপোর্টটি আমরা পেয়েছি।\nবিষয়: ${rep.reason || 'Support Inquiry'}\n\nআমাদের সাপোর্ট টিম বিষয়টি পর্যালোচনা করছে। সরাসরি সহায়তার জন্য কল করুন: 09638306861।\n\nধন্যবাদান্তে,\nGo Barishal Support`;
+    const body = `Assalamu Alaikum ${passName},\n\nআপনার Go Barishal রাইড (Ride #${rideId}) সংক্রান্ত রিপোর্টটি আমরা পেয়েছি।\nবিষয়: ${rep.reason || 'Support Inquiry'}\n\nআমাদের সাপোর্ট টিম বিষয়টি পর্যালোচনা করছে। সরাসরি সহায়তার জন্য কল করুন: 09638306861।\n\nধন্যবাদান্তে,\nGo Barishal Support`;
     const mailtoHref = `mailto:${encodeURIComponent(passEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
     const emailReplyHtml = passEmail
@@ -1473,6 +1546,131 @@ async function setPassengerStatus(passengerId, newStatus) {
   loadPassengersAndReports();
 }
 
+// ============================================================
+// SUPPORT TICKET CONSOLE HANDLERS & AUDIT LOGGING
+// ============================================================
+function openSupportTicketModal(ticketId) {
+  const t = allSupportTicketsMap[ticketId];
+  if (!t) return showToast('টিকেট তথ্য পাওয়া যায়নি');
+
+  document.getElementById('tkt-id').value = t.id;
+  document.getElementById('tkt-code').textContent = t.ticket_code || String(t.id).slice(0, 8);
+  document.getElementById('tkt-category').textContent = t.category || 'General';
+  document.getElementById('tkt-user-name').textContent = t.user_name || 'User';
+  document.getElementById('tkt-user-phone').textContent = t.user_phone || 'N/A';
+  document.getElementById('tkt-ride-ref').textContent = t.ride_ref || 'N/A';
+  document.getElementById('tkt-created-at').textContent = t.created_at ? new Date(t.created_at).toLocaleString('en-GB') : '';
+  document.getElementById('tkt-description').textContent = t.description || 'কোনো বিবরণ নেই';
+  document.getElementById('tkt-status-select').value = t.status || 'open';
+  document.getElementById('tkt-admin-reply').value = t.admin_reply || '';
+
+  const email = (t.contact_email || '').trim();
+  document.getElementById('tkt-user-email').textContent = email || 'ইমেইল যুক্ত নেই';
+  updateTicketGmailLink();
+
+  document.getElementById('ticket-modal').classList.remove('hidden');
+}
+
+function closeSupportTicketModal() {
+  document.getElementById('ticket-modal')?.classList.add('hidden');
+}
+
+function insertTicketQuickReply(tplKey) {
+  const ticketId = document.getElementById('tkt-id')?.value;
+  const t = allSupportTicketsMap[ticketId] || {};
+  const userName = t.user_name || 'সম্মানিত ব্যবহারকারী';
+  const rideRef = t.ride_ref ? ` (Ride: ${t.ride_ref})` : '';
+  const code = t.ticket_code || '';
+
+  const templates = {
+    fare: `Assalamu Alaikum ${userName},\nআপনার সাপোর্ট টিকেট (${code})${rideRef} অনুযায়ী ভাড়া সংক্রান্ত বিষয়টি আমরা যাচাই করে সমন্বয় করেছি। ভবিষ্যতে যেকোনো সহায়তার জন্য আমাদের সাথেই থাকুন। ধন্যবাদ — Go Barishal Support।`,
+    warning: `Assalamu Alaikum ${userName},\nআপনার অভিযোগটি (${code})${rideRef} আমরা অত্যন্ত গুরুত্বের সাথে গ্রহণ করেছি। সংশ্লিষ্ট রাইডারকে ইতিমধ্যে আনুষ্ঠানিক সতর্কবার্তা প্রদান করা হয়েছে যাতে ভবিষ্যতে এমন ঘটনার পুনরাবৃত্তি না ঘটে। ধন্যবাদ — Go Barishal Support।`,
+    resolved: `Assalamu Alaikum ${userName},\nআপনার সাপোর্ট টিকেট (${code})${rideRef} সংক্রান্ত সমস্যাটির সমাধান সম্পন্ন হয়েছে। অ্যাপে কোনো অসুবিধা হলে সরাসরি হেল্পলাইনে (09638306861) যোগাযোগ করতে পারেন। ধন্যবাদ — Go Barishal Support।`
+  };
+
+  const box = document.getElementById('tkt-admin-reply');
+  if (box && templates[tplKey]) {
+    box.value = templates[tplKey];
+    if (tplKey === 'resolved') {
+      document.getElementById('tkt-status-select').value = 'resolved';
+    }
+    updateTicketGmailLink();
+  }
+}
+
+function updateTicketGmailLink() {
+  const ticketId = document.getElementById('tkt-id')?.value;
+  const t = allSupportTicketsMap[ticketId] || {};
+  const email = (t.contact_email || '').trim();
+  const gmailBtn = document.getElementById('tkt-gmail-btn');
+  if (!gmailBtn) return;
+
+  if (!email) {
+    gmailBtn.classList.add('hidden');
+    return;
+  }
+
+  const replyText = document.getElementById('tkt-admin-reply')?.value.trim() || '';
+  const subject = `Go Barishal Support — Ticket ${t.ticket_code || ''}`;
+  const body = replyText || `Assalamu Alaikum ${t.user_name || 'User'},\n\nআপনার Go Barishal সাপোর্ট টিকেট (${t.ticket_code || ''}) পর্যালোচনা করা হয়েছে।\n\nধন্যবাদান্তে,\nGo Barishal Support (09638306861)`;
+
+  gmailBtn.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  gmailBtn.classList.remove('hidden');
+}
+
+async function saveSupportTicketReply() {
+  const ticketId = document.getElementById('tkt-id')?.value;
+  const t = allSupportTicketsMap[ticketId];
+  if (!ticketId || !t) return;
+
+  const newStatus = document.getElementById('tkt-status-select').value;
+  const adminReply = document.getElementById('tkt-admin-reply').value.trim();
+  const saveBtn = document.getElementById('tkt-save-btn');
+
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'সেভ হচ্ছে...';
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const { error } = await db
+      .from('support_tickets')
+      .update({
+        status: newStatus,
+        admin_reply: adminReply || null,
+        replied_at: adminReply ? nowIso : t.replied_at,
+        updated_at: nowIso
+      })
+      .eq('id', ticketId);
+
+    if (error) {
+      return showToast('❌ টিকেট আপডেট ব্যর্থ: ' + error.message);
+    }
+
+    const { data: { session } } = await db.auth.getSession();
+    await db.from('system_audit_logs').insert({
+      actor_id: session?.user?.id || null,
+      action_type: 'support_ticket_reply',
+      old_state: { ticket_code: t.ticket_code, status: t.status, admin_reply: t.admin_reply },
+      new_state: { ticket_code: t.ticket_code, status: newStatus, admin_reply: adminReply }
+    });
+
+    showToast('✅ সাপোর্ট টিকেট আপডেট ও ইউজার অ্যাপে পাঠানো হয়েছে!');
+    closeSupportTicketModal();
+    await loadPassengersAndReports();
+    togglePassReport('tickets');
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '✔ Save & Send Update';
+    }
+  }
+}
+
+// ============================================================
+// RIDER WEEKLY / MONTHLY EARNING SHEET GENERATOR
+// ============================================================
 async function openRiderEarningModal(driverId) {
   const drv = allDrivers.find((d) => String(d.id) === String(driverId));
   if (!drv) return showToast('ড্রাইভার তথ্য পাওয়া যায়নি');
@@ -1549,7 +1747,7 @@ async function recalculateRiderEarningSheet() {
   };
 
   const subject = `Go Barishal ${days === 7 ? 'Weekly' : 'Monthly'} Earning Sheet — ${riderName}`;
-  const body = `Assalamu Alaikum ${riderName},\n\nআপনার Go Barishal রাইডার আর্নিং সামারি (${periodLabel}):\n• মোট সম্পন্ন ট্রিপ (Completed Trips): ${totalTrips} টি\n• মোট ভাড়া (Gross Fare): ৳${grossFare}\n• উইকলি পাস ফি (Weekly Pass Fee): ৳${passFee}\n• নিট আয় (Net Rider Earnings): ৳${netEarnings}\n\nGoogle Sheet Link (এখানে আপনার আপলোড করা শীটের লিংক পেস্ট করুন): [PASTE_GOOGLE_SHEET_LINK_HERE]\n\nধন্যবাদান্তে,\nGo Barishal Operations`;
+  const body = `Assalamu Alaikum ${riderName},\n\nআপনার Go Barishal রাইডার আর্নিং সামারি (${periodLabel}):\n• মোট সম্পন্ন ট্রিপ (Completed Trips): ${totalTrips} টি\n• মোট ভাড়া (Gross Fare): ৳${grossFare}\n• উইকলি পাস ফি (Weekly Pass Fee): ৳${passFee}\n• নিট আয় (Net Rider Earnings): ৳${netEarnings}\n\nGoogle Sheet Link (এখানে আপনার আপলোড করা শীটের লিংক পেস্ট করুন): [PASTE_GOOGLE_SHEET_LINK_HERE]\n\nধন্যবাদান্তে,\nGo Barishal Operations`;
 
   const gmailBtn = document.getElementById('earn-gmail-btn');
   if (gmailBtn) {
