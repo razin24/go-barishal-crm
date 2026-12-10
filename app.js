@@ -1357,7 +1357,7 @@ async function forceRideStatus(rideId, driverId, newStatus) {
 // ============================================================
 // 8. PASSENGERS, SUPPORT TICKETS, INCIDENT REPORTS & EARNING SHEET
 // ============================================================
-let allSupportTicketsMap = {};
+
 
 function togglePassReport(type) {
   document.getElementById('view-passengers')?.classList.toggle('hidden', type !== 'passengers');
