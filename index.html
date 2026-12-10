@@ -342,16 +342,21 @@
             </div>
           </section>
 
-       <!-- TAB 6: PASSENGERS & REPORTS -->
+      <!-- TAB 6: PASSENGERS & REPORTS -->
           <section id="tab-passengers" class="tab-view">
             <div class="sa-card">
               <div class="card-top wrap-gap">
-                <h3>যাত্রী তালিকা ও অভিযোগ রিপোর্ট</h3>
+                <h3>যাত্রী তালিকা, সাপোর্ট টিকেট ও রিপোর্ট</h3>
                 <div class="btn-row">
-                  <button class="btn btn-royal btn-sm" onclick="togglePassReport('passengers')">যাত্রী তালিকা</button>
-                  <button class="btn btn-white btn-sm" onclick="togglePassReport('reports')">অভিযোগ রিপোর্ট</button>
+                  <button class="btn btn-royal btn-sm" id="btn-tab-passengers" onclick="togglePassReport('passengers')">যাত্রী তালিকা</button>
+                  <button class="btn btn-white btn-sm" id="btn-tab-tickets" onclick="togglePassReport('tickets')">
+                    সাপোর্ট টিকেট <span id="open-tickets-badge" class="status-badge sb-red hidden" style="margin-left:4px;">0</span>
+                  </button>
+                  <button class="btn btn-white btn-sm" id="btn-tab-reports" onclick="togglePassReport('reports')">অভিযোগ রিপোর্ট</button>
                 </div>
               </div>
+
+              <!-- ১. যাত্রী তালিকা -->
               <div id="view-passengers" class="table-wrap">
                 <table class="sa-table" style="width:100%;">
                   <thead>
@@ -367,6 +372,25 @@
                   <tbody id="passengers-tbody"></tbody>
                 </table>
               </div>
+
+              <!-- ২. সাপোর্ট টিকেট কনসোল -->
+              <div id="view-tickets" class="table-wrap hidden">
+                <table class="sa-table" style="width:100%;">
+                  <thead>
+                    <tr>
+                      <th>টিকেট ও সময়</th>
+                      <th>ইউজার ও যোগাযোগ</th>
+                      <th>ক্যাটাগরি ও রাইড</th>
+                      <th>সমস্যার বিবরণ</th>
+                      <th>স্ট্যাটাস</th>
+                      <th style="text-align:right;">অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody id="support-tickets-tbody"></tbody>
+                </table>
+              </div>
+
+              <!-- ৩. অভিযোগ রিপোর্ট -->
               <div id="view-reports" class="table-wrap hidden">
                 <table class="sa-table" style="width:100%;">
                   <thead>
@@ -979,6 +1003,55 @@
           <div class="btn-row" style="gap:8px;">
             <button type="button" class="btn btn-white" style="flex:1;" data-action="download-earning-csv">⬇ Earning Sheet CSV ডাউনলোড</button>
             <a id="earn-gmail-btn" href="#" class="btn btn-royal" style="flex:1;">✉ জিমেইলে আর্নিং শিট পাঠান</a>
+          </div>
+        </div>
+      </div>
+    <!-- SUPPORT TICKET REPLY & STATUS MODAL -->
+      <div id="ticket-modal" class="modal-backdrop hidden">
+        <div class="modal-card" style="max-width: 540px;">
+          <div class="card-top">
+            <h3>সাপোর্ট টিকেট হ্যান্ডেল ও রিপ্লাই কনসোল</h3>
+            <button type="button" class="icon-btn" data-action="close-ticket-modal">✕</button>
+          </div>
+          <input type="hidden" id="tkt-id" />
+
+          <div class="user-info-card" style="margin-top:0; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span><strong>Ticket Code:</strong> <code id="tkt-code" style="font-size:13px; color:#4A148C;">#TKT</code></span>
+              <span class="status-badge sb-blue" id="tkt-category">Category</span>
+            </div>
+            <p><strong>ইউজার:</strong> <span id="tkt-user-name">—</span> (<span id="tkt-user-phone">—</span>)</p>
+            <p style="margin-top:3px;"><strong>Contact Email:</strong> <code id="tkt-user-email">ইমেইল যুক্ত নেই</code></p>
+            <p style="margin-top:3px;"><strong>Ride Ref:</strong> <code id="tkt-ride-ref">N/A</code> • <span class="muted-text" id="tkt-created-at">—</span></p>
+            <div style="margin-top:8px; padding:8px 10px; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; color:#0F172A; white-space:pre-wrap;" id="tkt-description">—</div>
+          </div>
+
+          <div class="form-group">
+            <label>টিকেট স্ট্যাটাস পরিবর্তন করুন (Status)</label>
+            <select id="tkt-status-select" class="sa-select">
+              <option value="open">open (অপেক্ষমান)</option>
+              <option value="in_progress">in_progress (পর্যালোচনা চলছে)</option>
+              <option value="resolved">resolved (সমাধান হয়েছে)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>কুইক রিপ্লাই টেমপ্লেট (১ ক্লিকে বসান)</label>
+            <div class="btn-row" style="gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-white" data-action="insert-ticket-tpl" data-tpl="fare">💰 ভাড়া সমন্বয়</button>
+              <button type="button" class="btn btn-sm btn-white" data-action="insert-ticket-tpl" data-tpl="warning">⚠️ রাইডার সতর্কীকরণ</button>
+              <button type="button" class="btn btn-sm btn-white" data-action="insert-ticket-tpl" data-tpl="resolved">✅ সমাধান নিশ্চিতকরণ</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>অফিসিয়াল সাপোর্ট রিপ্লাই (ইউজার সরাসরি অ্যাপে দেখতে পাবেন)</label>
+            <textarea id="tkt-admin-reply" class="sa-input" rows="4" placeholder="এখানে ইউজারের জন্য বাংলা বা ইংরেজিতে অফিসিয়াল উত্তর লিখুন..."></textarea>
+          </div>
+
+          <div class="btn-row" style="gap:8px;">
+            <button type="button" id="tkt-save-btn" class="btn btn-royal" style="flex:1;" data-action="save-ticket-reply">✔ Save & Send Update</button>
+            <a id="tkt-gmail-btn" href="#" class="btn btn-white hidden" style="flex:1;">✉ জিমেইলেও কপি পাঠান</a>
           </div>
         </div>
       </div>
