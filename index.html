@@ -124,6 +124,11 @@
             <svg class="nav-svg" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span>যাত্রী ও রিপোর্ট</span>
           </button>
+          <button class="nav-item" data-tab="devices">
+  <span class="nav-icon">🛡️</span>
+  <span class="nav-label">ডিভাইস নিরাপত্তা</span>
+  <span id="banned-devices-badge" class="nav-badge hidden" style="background:#B91C1C;">0</span>
+</button>
           <button class="nav-item" data-tab="promotions">
             <svg class="nav-svg" viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
             <span>নোটিফিকেশন ও অফার</span>
@@ -555,7 +560,45 @@
               </div>
             </div>
           </section>
-
+<!-- TAB: DEVICE SECURITY (device_registry) -->
+<section id="tab-devices" class="tab-view">
+  <div class="sa-card">
+    <div class="card-top wrap-gap">
+      <div>
+        <h3>ডিভাইস নিরাপত্তা ও ব্যান কনসোল</h3>
+        <p class="muted-text" style="font-size:12px;margin-top:2px;">
+          মোট ডিভাইস: <strong id="dev-stat-total">0</strong> •
+          সক্রিয়: <strong id="dev-stat-active" style="color:#15803D;">0</strong> •
+          ব্যানড: <strong id="dev-stat-banned" style="color:#B91C1C;">0</strong>
+        </p>
+      </div>
+      <div class="btn-row wrap-gap" style="gap:8px;">
+        <input type="text" id="device-search" class="sa-input" placeholder="device_id বা কারণ খুঁজুন..." style="width:210px;" oninput="renderDevicesTable()" />
+        <select id="device-filter" class="sa-select" style="width:130px;" onchange="renderDevicesTable()">
+          <option value="all">সব</option>
+          <option value="active">সক্রিয়</option>
+          <option value="banned">ব্যানড</option>
+        </select>
+        <button type="button" class="btn btn-white btn-sm" data-action="refresh-devices">↻ রিফ্রেশ</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="sa-table" style="width:100%;">
+        <thead>
+          <tr>
+            <th>Device ID</th>
+            <th>অ্যাকাউন্ট সংখ্যা</th>
+            <th>প্রথম দেখা (First Seen)</th>
+            <th>স্ট্যাটাস</th>
+            <th>ব্যানের কারণ (Ban Reason)</th>
+            <th style="text-align:right;">অ্যাকশন</th>
+          </tr>
+        </thead>
+        <tbody id="devices-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
         <!-- TAB 8: SETTINGS -->
           <section id="tab-settings" class="tab-view">
             <!-- SYSTEM CONTROL, EMERGENCY, PILOT MODE & CSV BACKUP -->
