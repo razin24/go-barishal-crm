@@ -27,6 +27,7 @@ let allMapDriversCache = [];
 let cachedAnnouncementsMap = {};
 let isMarketingHubOpen = false;
 let currentEarningSnapshot = null;
+let allDevicesList = [];
 let allSupportTicketsMap = {};
 
 // ============================================================
@@ -565,6 +566,7 @@ async function refreshCurrentTab() {
   if (activeTab === 'rides') await loadRides();
   if (activeTab === 'passengers') await loadPassengersAndReports();
   if (activeTab === 'settings') await loadSettings();
+  if (activeTab === 'devices') await loadDevices();
 }
 
 async function cacheProfiles() {
@@ -2734,6 +2736,12 @@ document.addEventListener('click', (e) => {
     submitNewPassword();
   } else if (action === 'copy-reset-share') {
     copyResetShareMessage();
+    } else if (action === 'refresh-devices') {
+  loadDevices();
+} else if (action === 'ban-device') {
+  banDeviceById(id);
+} else if (action === 'unban-device') {
+  unbanDeviceById(id);
   } else if (action === 'export-csv') {
     if (id === 'all') {
       exportTableToCsv('profiles');
@@ -2793,3 +2801,104 @@ document.addEventListener('change', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'tkt-admin-reply') updateTicketGmailLink();
 });
+async function loadDevices() {
+  showTableLoader('devices-tbody', 6, 'ডিভাইস তালিকা লোড হচ্ছে...');
+  const { data, error } = await db
+    .from('device_registry')
+    .select('*')
+    .order('first_seen_at', { ascending: false });
+
+  if (error) {
+    document.getElementById('devices-tbody').innerHTML =
+      `<tr><td colspan="6" style="color:#B91C1C;">ডিভাইস লোড ব্যর্থ: ${escapeHTML(error.message)}</td></tr>`;
+    return showToast('ডিভাইস তালিকা লোড ব্যর্থ: ' + error.message);
+  }
+
+  allDevicesList = data || [];
+  const total = allDevicesList.length;
+  const banned = allDevicesList.filter((d) => Boolean(d.is_banned)).length;
+  const active = total - banned;
+
+  if (document.getElementById('dev-stat-total')) document.getElementById('dev-stat-total').textContent = total;
+  if (document.getElementById('dev-stat-active')) document.getElementById('dev-stat-active').textContent = active;
+  if (document.getElementById('dev-stat-banned')) document.getElementById('dev-stat-banned').textContent = banned;
+
+  const badgeEl = document.getElementById('banned-devices-badge');
+  if (badgeEl) {
+    badgeEl.textContent = banned;
+    badgeEl.classList.toggle('hidden', banned === 0);
+  }
+  renderDevicesTable();
+}
+
+function renderDevicesTable() {
+  const tbody = document.getElementById('devices-tbody');
+  if (!tbody) return;
+
+  const q = (document.getElementById('device-search')?.value || '').trim().toLowerCase();
+  const filter = document.getElementById('device-filter')?.value || 'all';
+
+  const rows = allDevicesList.filter((d) => {
+    const isBanned = Boolean(d.is_banned);
+    if (filter === 'active' && isBanned) return false;
+    if (filter === 'banned' && !isBanned) return false;
+    if (q && !`${d.device_id || ''} ${d.ban_reason || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  tbody.innerHTML = rows.map((d) => {
+    const rawId = d.device_id ? String(d.device_id).trim() : '';
+    const safeId = escapeHTML(rawId);
+    const shortId = rawId
+      ? (rawId.length > 16 ? `${rawId.slice(0, 8)}...${rawId.slice(-6)}` : rawId)
+      : 'অজানা ডিভাইস';
+    const isBanned = Boolean(d.is_banned);
+    const reasonText = d.ban_reason ? escapeHTML(d.ban_reason) : '—';
+    const firstSeen = d.first_seen_at
+      ? escapeHTML(new Date(d.first_seen_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }))
+      : 'N/A';
+
+    return `
+      <tr>
+        <td>
+          <span class="dev-id-chip" title="${safeId}">
+            ${escapeHTML(shortId)}
+            ${rawId ? `<button type="button" class="btn btn-sm btn-white" style="padding:1px 6px;font-size:10px;" data-action="copy-text" data-val="${safeId}">Copy</button>` : ''}
+          </span>
+        </td>
+        <td><strong>${Number(d.account_count || 0)}</strong> টি</td>
+        <td class="muted-text" style="font-size:12px;">${firstSeen}</td>
+        <td><span class="status-badge ${isBanned ? 'sb-red' : 'sb-green'}">${isBanned ? 'ব্যানড' : 'সক্রিয়'}</span></td>
+        <td><div class="dev-reason-cell" title="${reasonText}">${reasonText}</div></td>
+        <td style="text-align:right;">
+          ${rawId
+            ? (isBanned
+                ? `<button type="button" class="btn btn-sm btn-success" data-action="unban-device" data-id="${safeId}">আনব্যান করুন</button>`
+                : `<button type="button" class="btn btn-sm btn-danger" data-action="ban-device" data-id="${safeId}">ব্যান করুন</button>`)
+            : '<span class="text-skipped">—</span>'}
+        </td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="6">কোনো ডিভাইস পাওয়া যায়নি।</td></tr>';
+}
+
+async function banDeviceById(deviceId) {
+  const cleanId = String(deviceId || '').trim();
+  if (!cleanId) return showToast('বৈধ device_id পাওয়া যায়নি।');
+  const reason = prompt(`ডিভাইসটি (${cleanId.slice(0, 12)}...) ব্যান করার কারণ লিখুন:`, 'স্প্যামিং বা ফেক অ্যাকাউন্ট');
+  if (reason === null) return;
+  const { error } = await db.from('device_registry').update({ is_banned: true, ban_reason: reason.trim() || 'স্প্যামিং বা ফেক অ্যাকাউন্ট' }).eq('device_id', cleanId);
+  if (error) return showToast('❌ ডিভাইস ব্যান ব্যর্থ: ' + error.message);
+  showToast('ডিভাইসটি সফলভাবে ব্যান করা হয়েছে।');
+  if (document.getElementById('devices-tbody')) await loadDevices();
+}
+
+async function unbanDeviceById(deviceId) {
+  const cleanId = String(deviceId || '').trim();
+  if (!cleanId) return showToast('বৈধ device_id পাওয়া যায়নি।');
+  if (!confirm(`আপনি কি এই ডিভাইসটি (${cleanId.slice(0, 12)}...) আনব্যান করতে চান?`)) return;
+  const { error } = await db.from('device_registry').update({ is_banned: false, ban_reason: null }).eq('device_id', cleanId);
+  if (error) return showToast('❌ ডিভাইস আনব্যান ব্যর্থ: ' + error.message);
+  showToast('ডিভাইসটি আনব্যান করা হয়েছে।');
+  if (document.getElementById('devices-tbody')) await loadDevices();
+}
