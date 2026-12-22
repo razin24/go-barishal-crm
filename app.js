@@ -2953,3 +2953,4 @@ function resetAdminTurnstile() {
 }
 
 document.addEventListener('DOMContentLoaded', initAdminTurnstile);
+if (document.readyState !== 'loading') initAdminTurnstile();
