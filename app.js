@@ -27,6 +27,8 @@ let allMapDriversCache = [];
 let cachedAnnouncementsMap = {};
 let isMarketingHubOpen = false;
 let currentEarningSnapshot = null;
+let adminTurnstileWidgetId = null;
+let adminTurnstileToken = '';
 let allDevicesList = [];
 let allSupportTicketsMap = {};
 
@@ -2902,3 +2904,35 @@ async function unbanDeviceById(deviceId) {
   showToast('ডিভাইসটি আনব্যান করা হয়েছে।');
   if (document.getElementById('devices-tbody')) await loadDevices();
 }
+function initAdminTurnstile() {
+  const container = document.getElementById('cf-turnstile-admin-login');
+  if (!container || adminTurnstileWidgetId !== null) return;
+
+  if (typeof window.turnstile === 'undefined') {
+    setTimeout(initAdminTurnstile, 250);
+    return;
+  }
+
+  adminTurnstileWidgetId = window.turnstile.render('#cf-turnstile-admin-login', {
+    sitekey: '0x4AAAAAAG8fyIxqDQ55iXDe',
+    theme: 'light',
+    callback: (token) => {
+      adminTurnstileToken = token || '';
+    },
+    'expired-callback': () => {
+      adminTurnstileToken = '';
+    },
+    'error-callback': () => {
+      adminTurnstileToken = '';
+    }
+  });
+}
+
+function resetAdminTurnstile() {
+  adminTurnstileToken = '';
+  if (adminTurnstileWidgetId !== null && typeof window.turnstile !== 'undefined') {
+    window.turnstile.reset(adminTurnstileWidgetId);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', initAdminTurnstile);
