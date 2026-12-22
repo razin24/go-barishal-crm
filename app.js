@@ -417,7 +417,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   });
 
   if (lockError || !lockCheck) {
-    if (window.turnstile) turnstile.reset();
+    resetAdminTurnstile();
     btn.disabled = false;
     btn.textContent = 'সাইন ইন করুন';
     errBox.textContent = 'সার্ভার নিরাপত্তা যাচাই ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।';
