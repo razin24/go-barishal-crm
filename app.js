@@ -432,42 +432,52 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     return;
   }
 
-  const { data, error } = await db.auth.signInWithPassword({ email, password });
+const errBox = document.getElementById('login-error');
 
-if (!adminTurnstileToken) {
-  const msg = 'নিরাপত্তা যাচাই (ক্যাপচা) সম্পন্ন হওয়া পর্যন্ত অনুগ্রহ করে অপেক্ষা করুন।';
-  if (typeof showToast === 'function') showToast(msg);
-  if (typeof loginErr !== 'undefined' && loginErr) loginErr.textContent = msg;
-  return;
-}
-
-const { data, error } = await db.auth.signInWithPassword({
-  email,
-  password,
-  options: { captchaToken: adminTurnstileToken }
-});
-
-if (error) {
-  console.error('[CRM Login Error]', error);
-  resetAdminTurnstile();
-
-  const errMsg = String(error.message || '').toLowerCase();
-  const isInvalidCreds =
-    errMsg.includes('invalid login credentials') ||
-    errMsg.includes('invalid email or password') ||
-    errMsg.includes('email not confirmed');
-
-  if (isInvalidCreds) {
-    // শুধুমাত্র আসল ভুল ইমেইল/পাসওয়ার্ড হলেই লকআউট কাউন্টার বাড়বে
-    if (typeof recordFailedLoginAttempt === 'function') recordFailedLoginAttempt();
-    if (typeof showToast === 'function') showToast('ভুল ইমেইল বা পাসওয়ার্ড!');
-  } else {
-    // ক্যাপচা বা নেটওয়ার্ক এরর হলে আসল মেসেজ দেখাবে
-    const displayMsg = 'লগইন ব্যর্থ: ' + (error.message || 'অজানা ত্রুটি');
-    if (typeof showToast === 'function') showToast(displayMsg);
+  if (!adminTurnstileToken) {
+    const msg = 'নিরাপত্তা যাচাই (ক্যাপচা) সম্পন্ন হওয়া পর্যন্ত অনুগ্রহ করে অপেক্ষা করুন।';
+    if (typeof showToast === 'function') showToast(msg);
+    if (errBox) {
+      errBox.textContent = msg;
+      errBox.classList.remove('hidden');
+    }
+    btn.disabled = false;
+    btn.textContent = 'সাইন ইন করুন';
+    return;
   }
-  return;
-}
+
+  const { data, error } = await db.auth.signInWithPassword({
+    email,
+    password,
+    options: { captchaToken: adminTurnstileToken }
+  });
+
+  if (error) {
+    console.error('[CRM Login Error]', error);
+    resetAdminTurnstile();
+    btn.disabled = false;
+    btn.textContent = 'সাইন ইন করুন';
+
+    const errMsg = String(error.message || '').toLowerCase();
+    const isInvalidCreds =
+      errMsg.includes('invalid login credentials') ||
+      errMsg.includes('invalid email or password') ||
+      errMsg.includes('email not confirmed');
+
+    const displayMsg = isInvalidCreds
+      ? 'ভুল ইমেইল বা পাসওয়ার্ড!'
+      : 'লগইন ব্যর্থ: ' + (error.message || 'অজানা ত্রুটি');
+
+    if (isInvalidCreds && typeof recordFailedLoginAttempt === 'function') {
+      recordFailedLoginAttempt();
+    }
+    if (typeof showToast === 'function') showToast(displayMsg);
+    if (errBox) {
+      errBox.textContent = displayMsg;
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
 
   await db.rpc('check_or_record_login_attempt', { p_email: email, p_action: 'reset' });
   localStorage.removeItem('gb_failed_attempts');
@@ -580,11 +590,10 @@ async function refreshCurrentTab() {
 }
 
 async function cacheProfiles() {
-  const { data } = await db.from('profiles').select('id, full_name, phone, contact_email, role, status');
+  const { data } = await db.from('profiles').select('id, full_name, phone, contact_email, role, status, device_id');
   allProfilesMap = {};
   (data || []).forEach((p) => { allProfilesMap[p.id] = p; });
 }
-
 // ============================================================
 // 3. DASHBOARD OVERVIEW & PURPLE BRAND CHARTS
 // ============================================================
