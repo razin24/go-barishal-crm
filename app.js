@@ -434,32 +434,40 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
 
   const { data, error } = await db.auth.signInWithPassword({ email, password });
 
-  if (window.turnstile) turnstile.reset();
+if (!adminTurnstileToken) {
+  const msg = 'নিরাপত্তা যাচাই (ক্যাপচা) সম্পন্ন হওয়া পর্যন্ত অনুগ্রহ করে অপেক্ষা করুন।';
+  if (typeof showToast === 'function') showToast(msg);
+  if (typeof loginErr !== 'undefined' && loginErr) loginErr.textContent = msg;
+  return;
+}
 
-  if (error) {
-    const { data: failRes } = await db.rpc('check_or_record_login_attempt', {
-      p_email: email,
-      p_action: 'fail'
-    });
+const { data, error } = await db.auth.signInWithPassword({
+  email,
+  password,
+  options: { captchaToken: adminTurnstileToken }
+});
 
-    if (failRes && failRes.locked) {
-      const unlockAt = Date.now() + (Number(failRes.seconds_left) || 300) * 1000;
-      startLockCountdown(unlockAt);
-    } else {
-      const attempts = failRes?.failed_count || (Number(localStorage.getItem('gb_failed_attempts') || 0) + 1);
-      localStorage.setItem('gb_failed_attempts', String(attempts));
-      btn.disabled = false;
-      btn.textContent = 'সাইন ইন করুন';
+if (error) {
+  console.error('[CRM Login Error]', error);
+  resetAdminTurnstile();
 
-      if (attempts >= 3) {
-        startLockCountdown(Date.now() + 5 * 60 * 1000);
-      } else {
-        errBox.textContent = `ভুল ইমেইল বা পাসওয়ার্ড! সতর্কতা: ${attempts}/3 বার ভুল হয়েছে (৩ বার হলে ৫ মিনিট লক হবে)।`;
-        errBox.classList.remove('hidden');
-      }
-    }
-    return;
+  const errMsg = String(error.message || '').toLowerCase();
+  const isInvalidCreds =
+    errMsg.includes('invalid login credentials') ||
+    errMsg.includes('invalid email or password') ||
+    errMsg.includes('email not confirmed');
+
+  if (isInvalidCreds) {
+    // শুধুমাত্র আসল ভুল ইমেইল/পাসওয়ার্ড হলেই লকআউট কাউন্টার বাড়বে
+    if (typeof recordFailedLoginAttempt === 'function') recordFailedLoginAttempt();
+    if (typeof showToast === 'function') showToast('ভুল ইমেইল বা পাসওয়ার্ড!');
+  } else {
+    // ক্যাপচা বা নেটওয়ার্ক এরর হলে আসল মেসেজ দেখাবে
+    const displayMsg = 'লগইন ব্যর্থ: ' + (error.message || 'অজানা ত্রুটি');
+    if (typeof showToast === 'function') showToast(displayMsg);
   }
+  return;
+}
 
   await db.rpc('check_or_record_login_attempt', { p_email: email, p_action: 'reset' });
   localStorage.removeItem('gb_failed_attempts');
