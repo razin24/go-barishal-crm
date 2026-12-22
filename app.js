@@ -432,7 +432,7 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     return;
   }
 
-const errBox = document.getElementById('login-error');
+
 
   if (!adminTurnstileToken) {
     const msg = 'নিরাপত্তা যাচাই (ক্যাপচা) সম্পন্ন হওয়া পর্যন্ত অনুগ্রহ করে অপেক্ষা করুন।';
